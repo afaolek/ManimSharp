@@ -30,9 +30,9 @@ public static class Rates
     }
 }
 
-public abstract class Animation(VMobject target)
+public abstract class Animation(Mobject target)
 {
-    public VMobject Target { get; } = target;
+    public Mobject Target { get; } = target;
     public float RunTime { get; init; } = 1;
     public Func<float, float> Rate { get; init; } = Rates.Smooth;
 
@@ -51,9 +51,9 @@ public abstract class Animation(VMobject target)
 }
 
 /// <summary>Draws the outline (and fill) progressively.</summary>
-public class ShowCreation(VMobject target) : Animation(target)
+public class ShowCreation(Mobject target) : Animation(target)
 {
-    private VMobject _full = null!;
+    private Mobject _full = null!;
 
     public override void Begin() => _full = Target.Copy();
 
@@ -64,29 +64,21 @@ public class ShowCreation(VMobject target) : Animation(target)
     }
 }
 
-public abstract class Fade(VMobject target) : Animation(target)
+public abstract class Fade(Mobject target) : Animation(target)
 {
-    private (VMobject Part, float Stroke, float Fill)[] _original = [];
+    private float _original = 1;
 
-    public override void Begin() =>
-        _original = [.. Parts(Target).Select(p => (p, p.StrokeColor.A, p.FillOpacity))];
+    public override void Begin() => _original = Target.Opacity;
 
-    protected void SetOpacity(float factor)
-    {
-        foreach (var (part, stroke, fill) in _original)
-        {
-            part.StrokeColor = part.StrokeColor with { A = stroke * factor };
-            part.FillOpacity = fill * factor;
-        }
-    }
+    protected void SetOpacity(float factor) => Target.Opacity = _original * factor;
 }
 
-public class FadeIn(VMobject target) : Fade(target)
+public class FadeIn(Mobject target) : Fade(target)
 {
     public override void Interpolate(float alpha) => SetOpacity(alpha);
 }
 
-public class FadeOut(VMobject target) : Fade(target)
+public class FadeOut(Mobject target) : Fade(target)
 {
     public override bool Removes => true;
     public override void Interpolate(float alpha) => SetOpacity(1 - alpha);
@@ -95,10 +87,9 @@ public class FadeOut(VMobject target) : Fade(target)
     public override void Finish() => SetOpacity(1);
 }
 
-/// <summary>Morphs the source into the shape and style of the destination.</summary>
-public class Transform(VMobject source, VMobject destination) : Animation(source)
+public class Transform(Mobject source, Mobject destination) : Animation(source)
 {
-    private VMobject _start = null!, _end = null!;
+    private Mobject _start = null!, _end = null!;
 
     public override void Begin()
     {
@@ -109,41 +100,44 @@ public class Transform(VMobject source, VMobject destination) : Animation(source
 
     public override void Interpolate(float alpha)
     {
-        foreach (var ((part, start), end) in Parts(Target).Zip(Parts(_start)).Zip(Parts(_end)))
+        foreach (var ((part, start), end) in Target.Family().Zip(_start.Family()).Zip(_end.Family()))
             part.Interpolate(start, end, alpha);
     }
 
-    private static void Align(VMobject a, VMobject b)
+    private static void Align(Mobject a, Mobject b)
     {
         Pad(a, b);
         Pad(b, a);
-        VMobject.AlignPoints(a, b);
-        foreach (var (x, y) in a.Submobjects.OfType<VMobject>().Zip(b.Submobjects.OfType<VMobject>()))
+        if (a is VMobject va && b is VMobject vb) VMobject.AlignPoints(va, vb);
+        foreach (var (x, y) in a.Submobjects.Zip(b.Submobjects))
             Align(x, y);
     }
 
-    /// <summary>Missing parts start as invisible dots at the centre.</summary>
-    private static void Pad(VMobject shorter, VMobject longer)
+    private static void Pad(Mobject shorter, Mobject longer)
     {
         var centre = shorter.Center;
         for (var i = shorter.Submobjects.Count; i < longer.Submobjects.Count; i++)
         {
-            var dot = (VMobject)longer.Submobjects[i].Clone();
+            var dot = longer.Submobjects[i].Clone();
             dot.Scale(0, centre);
-            foreach (var p in Parts(dot))
-            {
-                p.StrokeColor = p.StrokeColor with { A = 0 };
-                p.FillOpacity = 0;
-            }
+            dot.Opacity = 0;
             shorter.Add(dot);
         }
     }
 }
 
+/// <summary>Morphs an object back to the copy made by SaveState.</summary>
+public class Restore(Mobject target) : Transform(target,
+    target.SavedState ?? throw new InvalidOperationException("Call SaveState first."));
+
+/// <summary>Morphs an object into the copy made by GenerateTarget.</summary>
+public class MoveToTarget(Mobject target) : Transform(target,
+    target.Target ?? throw new InvalidOperationException("Call GenerateTarget first."));
+
 public static class AnimateExtensions
 {
     /// <summary>ManimGL's .animate: square.Animate(s => s.Shift(v).Scale(2))</summary>
-    public static Transform Animate<T>(this T mobject, Action<T> change) where T : VMobject
+    public static Transform Animate<T>(this T mobject, Action<T> change) where T : Mobject
     {
         var destination = mobject.Copy();
         change(destination);

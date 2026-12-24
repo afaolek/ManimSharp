@@ -33,7 +33,7 @@ public sealed class GlRenderer : IDisposable
         _surface = CreateProgram(Shaders.MeshVertex, Shaders.MeshFragment);
 
         _fillMesh = CreateMesh<FillVertex>(3, 2);
-        _strokeMesh = CreateMesh<StrokeVertex>(2, 2, 2, 2, 3);
+        _strokeMesh = CreateMesh<StrokeVertex>(2, 2, 2, 2, 3, 2, 4, 4);
         _surfaceMesh = CreateMesh<MeshVertex>(3, 4);
         _image = CreateProgram(Shaders.ImageVertex, Shaders.ImageFragment);
         _imageMesh = CreateMesh<FillVertex>(3, 2);
@@ -67,11 +67,11 @@ public sealed class GlRenderer : IDisposable
         _gl.DepthMask(false); // surfaces hide paths, but paths do not hide each other
         _gl.Enable(EnableCap.StencilTest);
 
-        var shapes = new List<(VMobject Shape, List<List<Vector3>> Paths, bool Fixed, float Depth)>();
+        var shapes = new List<(VMobject Shape, List<List<Vector3>> Paths, bool Fixed, float Depth, float Opacity, int Z)>();
 
-        foreach (var (v, isFixed, anchor) in Walk(mobjects, false, null))
+        foreach (var (v, isFixed, anchor, opacity, z) in Walk(mobjects, false, null, 1, 0))
         {
-            if (v is Surface || v.Points.Count == 0) continue;
+            if (v is Surface || v.Points.Count == 0 || opacity <= 0) continue;
             var paths = v is ImageMobject ? [[.. v.Points]] : v.Subpaths(); // copies, so projecting them is safe
             float depth = 0;
             var count = 0;
@@ -92,54 +92,105 @@ public sealed class GlRenderer : IDisposable
                         count++;
                         path[i] = p with { Z = p.Z + LineLift };
                     }
-            shapes.Add((v, paths, isFixed, count > 0 ? depth / count : 0));
+            shapes.Add((v, paths, isFixed, count > 0 ? depth / count : 0, opacity, z));
         }
 
         // Painter's algorithm: far things first, fixed overlays last.
-        foreach (var (v, paths, isFixed, _) in shapes.OrderBy(s => s.Fixed).ThenBy(s => s.Depth))
+        foreach (var (v, paths, isFixed, _, opacity, _) in
+                 shapes.OrderBy(s => s.Fixed).ThenBy(s => s.Z).ThenBy(s => s.Depth))
         {
             if (v is ImageMobject image)
             {
-                DrawImage(image, paths[0], !isFixed);
+                DrawImage(image, paths[0], !isFixed, opacity);
                 continue;
             }
 
-            if (v.FillOpacity > 0)
-            {
-                Mark(!isFixed, StencilOp.Invert);
-                _gl.UseProgram(_fill);
-                Submit(_fillMesh, CurveGeometry.Fill(paths));
-                Cover(CurveGeometry.Cover(paths, 0),
-                      v.FillColor with { A = v.FillColor.A * v.FillOpacity });
-            }
+            if (v.StrokeBehind) DrawStroke(v, paths, isFixed, zoom, opacity);
+            DrawFill(v, paths, isFixed, opacity);
+            if (!v.StrokeBehind) DrawStroke(v, paths, isFixed, zoom, opacity);
+        }
+    }
 
-            if (v.StrokeWidth > 0)
-            {
-                var radius = v.StrokeWidth * StrokeUnit * (isFixed ? 1 : zoom) / 2;
-                Mark(!isFixed, StencilOp.Replace);
-                _gl.UseProgram(_stroke);
-                _gl.Uniform1(_gl.GetUniformLocation(_stroke, "radius"), radius);
-                Submit(_strokeMesh, CurveGeometry.Stroke(paths, radius));
-                Cover(CurveGeometry.Cover(paths, radius), v.StrokeColor);
-            }
+    private void DrawFill(VMobject v, List<List<Vector3>> paths, bool isFixed, float opacity)
+    {
+        var alpha = v.FillOpacity * opacity;
+        if (alpha <= 0) return;
+
+        Mark(!isFixed, StencilOp.Invert);
+        _gl.UseProgram(_fill);
+        Submit(_fillMesh, CurveGeometry.Fill(paths));
+        SetPaint(v, paths, alpha);
+        Cover(CurveGeometry.Cover(paths, 0));
+    }
+
+    private void DrawStroke(VMobject v, List<List<Vector3>> paths, bool isFixed, float zoom, float opacity)
+    {
+        var widest = v.StrokeWidths.Max();
+        if (widest <= 0) return;
+
+        var scale = StrokeUnit * (isFixed ? 1 : zoom);
+        var vertices = CurveGeometry.Stroke(paths, v.StrokeColors, v.StrokeWidths, scale, opacity);
+        if (vertices.Length == 0) return;
+
+        // Colour each sample once, however many pieces overlap it.
+        if (isFixed) _gl.Disable(EnableCap.DepthTest);
+        else _gl.Enable(EnableCap.DepthTest);
+        _gl.ColorMask(true, true, true, true);
+        _gl.StencilFunc(StencilFunction.Notequal, 1, 0xFF);
+        _gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Replace);
+        _gl.UseProgram(_stroke);
+        Submit(_strokeMesh, vertices);
+
+        // Then clear the stencil ready for the next shape.
+        _gl.ColorMask(false, false, false, false);
+        _gl.Disable(EnableCap.DepthTest);
+        _gl.StencilFunc(StencilFunction.Always, 0, 0xFF);
+        _gl.StencilOp(StencilOp.Zero, StencilOp.Zero, StencilOp.Zero);
+        _gl.UseProgram(_fill);
+        Submit(_fillMesh, CurveGeometry.Cover(paths, widest * scale / 2));
+        _gl.ColorMask(true, true, true, true);
+    }
+
+    private void SetPaint(VMobject v, List<List<Vector3>> paths, float alpha)
+    {
+        var colors = v.FillColors;
+        var axis = new Vector2(v.GradientDirection.X, v.GradientDirection.Y);
+        axis = axis.LengthSquared() > 1e-9f ? Vector2.Normalize(axis) : Vector2.UnitX;
+        var (low, high) = (float.MaxValue, float.MinValue);
+        foreach (var p in paths.SelectMany(path => path))
+        {
+            var d = Vector2.Dot(new(p.X, p.Y), axis);
+            (low, high) = (MathF.Min(low, d), MathF.Max(high, d));
+        }
+
+        _gl.UseProgram(_fill);
+        _gl.Uniform1(_gl.GetUniformLocation(_fill, "count"), colors.Count);
+        _gl.Uniform2(_gl.GetUniformLocation(_fill, "axis"), axis.X, axis.Y);
+        _gl.Uniform2(_gl.GetUniformLocation(_fill, "extent"), low, high);
+        for (var i = 0; i < colors.Count; i++)
+        {
+            var c = colors[i];
+            _gl.Uniform4(_gl.GetUniformLocation(_fill, $"stops[{i}]"), c.R, c.G, c.B, c.A * alpha);
         }
     }
 
     /// <summary>Every VMobject, with the flags it inherits from its parents.</summary>
-    private static IEnumerable<(VMobject Shape, bool Fixed, Vector3? Anchor)> Walk(
-        IEnumerable<Mobject> mobjects, bool isFixed, Vector3? anchor)
+    private static IEnumerable<(VMobject Shape, bool Fixed, Vector3? Anchor, float Opacity, int Z)> Walk(
+        IEnumerable<Mobject> mobjects, bool isFixed, Vector3? anchor, float opacity, int z)
     {
         foreach (var m in mobjects)
         {
             var fixedHere = isFixed || m.FixedInFrame;
             var anchorHere = anchor ?? (m.FacesCamera ? (Vector3?)m.Center : null);
-            if (m is VMobject v) yield return (v, fixedHere, anchorHere);
-            foreach (var child in Walk(m.Submobjects, fixedHere, anchorHere))
+            var opacityHere = opacity * m.Opacity;
+            var zHere = z + m.ZIndex;
+            if (m is VMobject v) yield return (v, fixedHere, anchorHere, opacityHere, zHere);
+            foreach (var child in Walk(m.Submobjects, fixedHere, anchorHere, opacityHere, zHere))
                 yield return child;
         }
     }
 
-    private unsafe void DrawImage(ImageMobject image, List<Vector3> corners, bool useDepth)
+    private unsafe void DrawImage(ImageMobject image, List<Vector3> corners, bool useDepth, float opacity)
     {
         if (!_textures.TryGetValue(image.Pixels, out var texture))
         {
@@ -162,7 +213,7 @@ public sealed class GlRenderer : IDisposable
         _gl.Disable(EnableCap.StencilTest);
         _gl.ColorMask(true, true, true, true);
         _gl.UseProgram(_image);
-        _gl.Uniform1(_gl.GetUniformLocation(_image, "opacity"), image.FillOpacity);
+        _gl.Uniform1(_gl.GetUniformLocation(_image, "opacity"), image.FillOpacity * opacity);
         _gl.ActiveTexture(TextureUnit.Texture0);
         _gl.BindTexture(TextureTarget.Texture2D, texture);
 
@@ -184,31 +235,30 @@ public sealed class GlRenderer : IDisposable
         _gl.StencilOp(StencilOp.Keep, StencilOp.Keep, onPass);
     }
 
-    /// <summary>Second pass: colour each marked sample once and reset the stencil.</summary>
-    private void Cover(FillVertex[] box, Rgba color)
+    /// <summary>Second pass: paint each marked sample once and reset the stencil.</summary>
+    private void Cover(FillVertex[] box)
     {
         _gl.ColorMask(true, true, true, true);
         _gl.Disable(EnableCap.DepthTest);
         _gl.StencilFunc(StencilFunction.Notequal, 0, 0xFF);
         _gl.StencilOp(StencilOp.Zero, StencilOp.Zero, StencilOp.Zero);
         _gl.UseProgram(_fill);
-        _gl.Uniform4(_gl.GetUniformLocation(_fill, "color"), color.R, color.G, color.B, color.A);
         Submit(_fillMesh, box);
     }
 
     private void DrawSurfaces(IEnumerable<Mobject> mobjects)
     {
         var surfaces =
-            from root in mobjects
-            from surface in root.Family().OfType<Surface>()
-            where surface.FillOpacity > 0
-            orderby surface.FillOpacity < 1 // solid ones first
-            select (surface, isFixed: root.FixedInFrame || surface.FixedInFrame);
+            from item in Walk(mobjects, false, null, 1, 0)
+            where item.Shape is Surface && item.Shape.FillOpacity * item.Opacity > 0
+            let surface = (Surface)item.Shape
+            orderby surface.FillOpacity * item.Opacity < 1 // solid ones first
+            select (surface, isFixed: item.Fixed, opacity: item.Opacity);
 
         _gl.UseProgram(_surface);
-        foreach (var (surface, isFixed) in surfaces)
+        foreach (var (surface, isFixed, opacity) in surfaces)
         {
-            var color = surface.FillColor with { A = surface.FillColor.A * surface.FillOpacity };
+            var color = surface.FillColor with { A = surface.FillColor.A * surface.FillOpacity * opacity };
             var vertices = new MeshVertex[surface.Points.Count];
             for (var i = 0; i < vertices.Length; i++)
             {

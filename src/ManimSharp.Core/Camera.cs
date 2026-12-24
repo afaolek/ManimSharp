@@ -22,7 +22,7 @@ public class CameraFrame : VMobject
         StrokeWidth = 0;
     }
 
-    public float Height
+    public override float Height
     {
         get { var (min, max) = Bounds(); return MathF.Max(max.Y - min.Y, 1e-3f); }
     }

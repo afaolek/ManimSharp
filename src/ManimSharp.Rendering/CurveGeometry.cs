@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
+using ManimSharp.Core;
 
 namespace ManimSharp.Rendering;
 
@@ -7,7 +8,8 @@ namespace ManimSharp.Rendering;
 internal record struct FillVertex(Vector3 Position, Vector2 Curve);
 
 [StructLayout(LayoutKind.Sequential)]
-internal record struct StrokeVertex(Vector2 Position, Vector2 Start, Vector2 Handle, Vector2 End, Vector3 Depths);
+internal record struct StrokeVertex(Vector2 Position, Vector2 Start, Vector2 Handle, Vector2 End,
+    Vector3 Depths, Vector2 Radii, Vector4 StartColor, Vector4 EndColor);
 
 /// <summary>
 /// Builds the few triangles the shaders need. Each path is a list of
@@ -36,22 +38,50 @@ internal static class CurveGeometry
         return [.. result];
     }
 
-    /// <summary>One box per curve, big enough to hold its stroke.</summary>
-    public static StrokeVertex[] Stroke(List<List<Vector3>> paths, float radius)
+    /// <summary>One box per curve. Colour and width are read at both ends of each piece.</summary>
+    public static StrokeVertex[] Stroke(List<List<Vector3>> paths, IReadOnlyList<Rgba> colors,
+        IReadOnlyList<float> widths, float scale, float opacity)
     {
+        var curves = paths.Sum(p => p.Count / 2);
+        if (curves == 0) return [];
+
+        // Split curves when there are more stops than curves to carry them.
+        var stops = Math.Max(colors.Count, widths.Count);
+        var pieces = Math.Max(1, (int)Math.Ceiling((stops - 1) / (double)curves));
+        var total = curves * pieces;
+
         var result = new List<StrokeVertex>();
+        var k = 0;
         foreach (var path in paths)
             for (var i = 0; i + 2 < path.Count; i += 2)
-            {
-                Vector2 a = Flat(path[i]), h = Flat(path[i + 1]), c = Flat(path[i + 2]);
-                var depths = new Vector3(path[i].Z, path[i + 1].Z, path[i + 2].Z);
-                var min = Vector2.Min(a, Vector2.Min(h, c)) - new Vector2(radius);
-                var max = Vector2.Max(a, Vector2.Max(h, c)) + new Vector2(radius);
+                for (var j = 0; j < pieces; j++, k++)
+                {
+                    float t0 = (float)j / pieces, t1 = (float)(j + 1) / pieces;
+                    var (p0, p1, p2) = (path[i], path[i + 1], path[i + 2]);
+                    Vector3 On(float t) => Vector3.Lerp(Vector3.Lerp(p0, p1, t), Vector3.Lerp(p1, p2, t), t);
+                    var first = On(t0);
+                    var last = On(t1);
+                    var middle = first + (Vector3.Lerp(p1, p2, t0) - Vector3.Lerp(p0, p1, t0)) * (t1 - t0);
 
-                foreach (var corner in (ReadOnlySpan<Vector2>)
-                         [min, new(max.X, min.Y), max, min, max, new(min.X, max.Y)])
-                    result.Add(new(corner, a, h, c, depths));
-            }
+                    float u0 = (float)k / total, u1 = (float)(k + 1) / total;
+                    var radii = new Vector2(Gradient.At(widths, u0), Gradient.At(widths, u1)) * (scale / 2);
+                    Vector4 Color(float u)
+                    {
+                        var c = Gradient.At(colors, u);
+                        return new(c.R, c.G, c.B, c.A * opacity);
+                    }
+
+                    Vector2 a = Flat(first), h = Flat(middle), c = Flat(last);
+                    var depths = new Vector3(first.Z, middle.Z, last.Z);
+                    var radius = new Vector2(MathF.Max(radii.X, radii.Y));
+                    var min = Vector2.Min(a, Vector2.Min(h, c)) - radius;
+                    var max = Vector2.Max(a, Vector2.Max(h, c)) + radius;
+                    var (startColor, endColor) = (Color(u0), Color(u1));
+
+                    foreach (var corner in (ReadOnlySpan<Vector2>)
+                             [min, new(max.X, min.Y), max, min, max, new(min.X, max.Y)])
+                        result.Add(new(corner, a, h, c, depths, radii, startColor, endColor));
+                }
         return [.. result];
 
         static Vector2 Flat(Vector3 v) => new(v.X, v.Y);

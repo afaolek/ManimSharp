@@ -29,12 +29,12 @@ public class NumberPlane : VGroup
 }
 
 /// <summary>Moves every point of the target to f(point).</summary>
-public class ApplyPointwise(VMobject target, Func<Vector3, Vector3> f) : Animation(target)
+public class ApplyPointwise(Mobject target, Func<Vector3, Vector3> f) : Animation(target)
 {
-    private (VMobject Part, Vector3[] From, Vector3[] To)[] _parts = [];
+    private (Mobject Part, Vector3[] From, Vector3[] To)[] _parts = [];
 
     public override void Begin() =>
-        _parts = [.. Parts(Target).Select(p =>
+        _parts = [.. Target.Family().Select(p =>
             (p, p.Points.ToArray(), p.Points.Select(f).ToArray()))];
 
     public override void Interpolate(float alpha)
@@ -46,5 +46,5 @@ public class ApplyPointwise(VMobject target, Func<Vector3, Vector3> f) : Animati
 }
 
 /// <summary>The linear map (x, y) to (ax + by, cx + dy).</summary>
-public class ApplyMatrix(VMobject target, float a, float b, float c, float d)
+public class ApplyMatrix(Mobject target, float a, float b, float c, float d)
     : ApplyPointwise(target, p => new(a * p.X + b * p.Y, c * p.X + d * p.Y, p.Z));

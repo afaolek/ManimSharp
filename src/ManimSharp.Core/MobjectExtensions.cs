@@ -5,31 +5,54 @@ namespace ManimSharp.Core;
 /// <summary>Generic so that chaining keeps the concrete type.</summary>
 public static class MobjectExtensions
 {
-    extension<T>(T m) where T : Mobject
+    public static T Shift<T>(this T m, Vector3 offset) where T : Mobject
     {
-        public T Shift(Vector3 offset)
-        {
-            m.ApplyFunction(p => p + offset);
-            return m;
-        }
+        m.ApplyFunction(p => p + offset);
+        return m;
+    }
 
-        public T MoveTo(Vector3 target) => m.Shift(target - m.Center);
+    public static T MoveTo<T>(this T m, Vector3 target) where T : Mobject =>
+        m.Shift(target - m.Center);
 
-        public T Scale(float factor, Vector3? about = null)
-        {
-            var c = about ?? m.Center;
-            m.ApplyFunction(p => c + (p - c) * factor);
-            return m;
-        }
+    public static T Scale<T>(this T m, float factor, Vector3? about = null) where T : Mobject
+    {
+        var c = about ?? m.Center;
+        m.ApplyFunction(p => c + (p - c) * factor);
+        return m;
+    }
 
-        public T Rotate(float radians, Vector3? axis = null, Vector3? about = null)
-        {
-            var c = about ?? m.Center;
-            var q = Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis ?? Vector3.UnitZ), radians);
-            m.ApplyFunction(p => c + Vector3.Transform(p - c, q));
-            return m;
-        }
+    public static T Rotate<T>(this T m, float radians, Vector3? axis = null, Vector3? about = null)
+        where T : Mobject
+    {
+        var c = about ?? m.Center;
+        var q = Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis ?? Vector3.UnitZ), radians);
+        m.ApplyFunction(p => c + Vector3.Transform(p - c, q));
+        return m;
+    }
 
-        public T Copy() => (T)m.Clone();
+    public static T Copy<T>(this T m) where T : Mobject => (T)m.Clone();
+
+    /// <summary>Remembers how the object is now, for Restore.</summary>
+    public static T SaveState<T>(this T m) where T : Mobject
+    {
+        m.SavedState = null;
+        m.SavedState = m.Copy();
+        return m;
+    }
+
+    /// <summary>Returns the object to its saved state at once.</summary>
+    public static T Restore<T>(this T m) where T : Mobject
+    {
+        m.Become(m.SavedState ?? throw new InvalidOperationException("Call SaveState first."));
+        return m;
+    }
+
+    /// <summary>Returns a copy to edit; MoveToTarget then animates towards it.</summary>
+    public static T GenerateTarget<T>(this T m) where T : Mobject
+    {
+        m.Target = null;
+        var target = m.Copy();
+        m.Target = target;
+        return target;
     }
 }

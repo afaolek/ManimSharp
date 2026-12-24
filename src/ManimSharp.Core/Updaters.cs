@@ -23,19 +23,20 @@ public static class Updating
     }
 
     /// <summary>Takes on the shape, style and parts of another object.</summary>
-    public static void Become(this VMobject target, VMobject source)
+    /// <summary>Takes on the shape, style and children of another object.</summary>
+    public static void Become(this Mobject target, Mobject source)
     {
+        var copy = source.Copy();
         target.Points.Clear();
-        target.Points.AddRange(source.Points);
+        target.Points.AddRange(copy.Points);
         target.Submobjects.Clear();
-        target.Submobjects.AddRange(source.Submobjects);
-        target.StrokeColor = source.StrokeColor;
-        target.StrokeWidth = source.StrokeWidth;
-        target.FillColor = source.FillColor;
-        target.FillOpacity = source.FillOpacity;
+        target.Submobjects.AddRange(copy.Submobjects);
+        target.Opacity = copy.Opacity;
+        if (target is not VMobject a || copy is not VMobject b) return;
+        (a.StrokeColors, a.StrokeWidths, a.FillColors) = (b.StrokeColors, b.StrokeWidths, b.FillColors);
+        (a.FillOpacity, a.GradientDirection, a.StrokeBehind) = (b.FillOpacity, b.GradientDirection, b.StrokeBehind);
     }
 
-    /// <summary>ManimGL's always_redraw: rebuilds the object every frame.</summary>
     public static VMobject AlwaysRedraw(Func<VMobject> make)
     {
         var result = new VMobject();

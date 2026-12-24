@@ -3,6 +3,10 @@ namespace ManimSharp.Core;
 public readonly record struct Rgba(float R, float G, float B, float A = 1f)
 {
     public static readonly Rgba White = new(1, 1, 1);
+    public static readonly Rgba Black = new(0, 0, 0);
+    public static readonly Rgba Red = FromHex(0xFC6255);
+    public static readonly Rgba Green = FromHex(0x83C167);
+    public static readonly Rgba Yellow = FromHex(0xFFFF00);
     public static readonly Rgba Blue = FromHex(0x58C4DD);
     public static readonly Rgba Pink = FromHex(0xD147BD);
 

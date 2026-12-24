@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
@@ -56,11 +57,23 @@ public sealed class FrameHasher(string settings) : IFrameSink
         Number(m.FixedInFrame ? 1 : 0);
         Number(m.FacesCamera ? 1 : 0);
 
+        Number(m.Opacity);
+        Number(m.ZIndex);
+
         if (m is VMobject v)
-            foreach (var n in (float[])[v.StrokeColor.R, v.StrokeColor.G, v.StrokeColor.B, v.StrokeColor.A,
-                                        v.FillColor.R, v.FillColor.G, v.FillColor.B, v.FillColor.A,
-                                        v.StrokeWidth, v.FillOpacity])
-                Number(n);
+        {
+            foreach (var colors in (IReadOnlyList<Rgba>[])[v.StrokeColors, v.FillColors])
+            {
+                Number(colors.Count);
+                foreach (var c2 in colors) { Number(c2.R); Number(c2.G); Number(c2.B); Number(c2.A); }
+            }
+            Number(v.StrokeWidths.Count);
+            foreach (var w in v.StrokeWidths) Number(w);
+            Number(v.FillOpacity);
+            Number(v.GradientDirection.X);
+            Number(v.GradientDirection.Y);
+            Number(v.StrokeBehind ? 1 : 0);
+        }
         if (m is CameraFrame c) { Number(c.Theta); Number(c.Phi); Number(c.Gamma); }
 
         if (m is ImageMobject image) _hash.AppendData(image.Digest);

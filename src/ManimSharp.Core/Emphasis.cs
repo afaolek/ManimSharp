@@ -7,9 +7,9 @@ public class Indicate : Animation
 {
     private readonly float _scale;
     private readonly Rgba _color;
-    private VMobject _start = null!, _end = null!;
+    private Mobject _start = null!, _end = null!;
 
-    public Indicate(VMobject target, float scale = 1.2f, Rgba? color = null) : base(target)
+    public Indicate(Mobject target, float scale = 1.2f, Rgba? color = null) : base(target)
     {
         (_scale, _color) = (scale, color ?? Rgba.FromHex(0xFFFF00));
         Rate = Rates.ThereAndBack;
@@ -23,21 +23,21 @@ public class Indicate : Animation
 
     public override void Interpolate(float alpha)
     {
-        foreach (var ((part, start), end) in Parts(Target).Zip(Parts(_start)).Zip(Parts(_end)))
+        foreach (var ((part, start), end) in Target.Family().Zip(_start.Family()).Zip(_end.Family()))
             part.Interpolate(start, end, alpha);
     }
 }
 
-public class GrowFromCenter(VMobject target) : Animation(target)
+public class GrowFromCenter(Mobject target) : Animation(target)
 {
-    private VMobject _full = null!;
+    private Mobject _full = null!;
 
     public override void Begin() => _full = Target.Copy();
 
     public override void Interpolate(float alpha)
     {
         var centre = _full.Center;
-        foreach (var (part, full) in Parts(Target).Zip(Parts(_full)))
+        foreach (var (part, full) in Target.Family().Zip(_full.Family()))
             for (var i = 0; i < part.Points.Count; i++)
                 part.Points[i] = Vector3.Lerp(centre, full.Points[i], alpha);
     }

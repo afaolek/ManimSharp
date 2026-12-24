@@ -8,8 +8,10 @@ internal static class Shaders
         layout (location = 1) in vec2 curve;
         uniform vec2 halfFrame;
         sample out vec2 uv;
+        out vec2 place;
         void main() {
             uv = curve;
+            place = position.xy;
             gl_Position = vec4(position.xy / halfFrame, -position.z / 100.0, 1.0);
         }
         """;
@@ -18,11 +20,21 @@ internal static class Shaders
     public const string FillFragment = """
         #version 400 core
         sample in vec2 uv;
-        uniform vec4 color;
+        in vec2 place;
+        uniform vec4 stops[16];
+        uniform int count;
+        uniform vec2 axis;      // direction of the gradient
+        uniform vec2 extent;    // where it starts and ends along that direction
         out vec4 result;
         void main() {
             if (uv.x * uv.x > uv.y) discard;
-            result = color;
+            result = stops[0];
+            if (count > 1) {
+                float t = clamp((dot(place, axis) - extent.x) / max(extent.y - extent.x, 1e-6), 0.0, 1.0);
+                float x = t * float(count - 1);
+                int i = min(int(x), count - 2);
+                result = mix(stops[i], stops[i + 1], x - float(i));
+            }
         }
         """;
 
@@ -33,11 +45,17 @@ internal static class Shaders
         layout (location = 2) in vec2 handle;
         layout (location = 3) in vec2 end;
         layout (location = 4) in vec3 depths;
+        layout (location = 5) in vec2 radii;
+        layout (location = 6) in vec4 startColor;
+        layout (location = 7) in vec4 endColor;
         uniform vec2 halfFrame;
         sample out vec2 point;
         flat out vec2 A, B, C;
         flat out vec3 Z;
+        flat out vec2 R;
+        flat out vec4 C0, C1;
         void main() {
+            R = radii; C0 = startColor; C1 = endColor;
             point = position;
             A = start; B = handle; C = end; Z = depths;
             gl_Position = vec4(position / halfFrame, 0.0, 1.0);
@@ -51,7 +69,8 @@ internal static class Shaders
         sample in vec2 point;
         flat in vec2 A, B, C;
         flat in vec3 Z;
-        uniform float radius;
+        flat in vec2 R;
+        flat in vec4 C0, C1;
         out vec4 result;
 
         float dot2(vec2 v) { return dot(v, v); }
@@ -102,11 +121,12 @@ internal static class Shaders
 
         void main() {
             vec2 found = nearest(point);
-            if (found.x > radius * radius) discard;
             float t = found.y;
+            float radius = mix(R.x, R.y, t);
+            if (found.x > radius * radius) discard;
             float depth = mix(mix(Z.x, Z.y, t), mix(Z.y, Z.z, t), t);
             gl_FragDepth = 0.5 - depth / 200.0;
-            result = vec4(1.0);
+            result = mix(C0, C1, t);
         }
         """;
 

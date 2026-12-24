@@ -12,10 +12,31 @@ public class VMobject : Mobject
 {
     private const float Tolerance = 1e-6f;
 
-    public Rgba StrokeColor { get; set; } = Rgba.White;
-    public float StrokeWidth { get; set; } = 4;
-    public Rgba FillColor { get; set; } = Rgba.White;
+    private Rgba[] _stroke = [Rgba.White], _fill = [Rgba.White];
+    private float[] _widths = [4];
+
+    /// <summary>A single outline colour. Setting it removes any gradient.</summary>
+    public Rgba StrokeColor { get => _stroke[0]; set => _stroke = [value]; }
+
+    /// <summary>Colours spread evenly along the path, from its start to its end.</summary>
+    public IReadOnlyList<Rgba> StrokeColors { get => _stroke; set => _stroke = Gradient.Check(value); }
+
+    public float StrokeWidth { get => _widths[0]; set => _widths = [value]; }
+
+    /// <summary>Widths spread evenly along the path, for tapered lines.</summary>
+    public IReadOnlyList<float> StrokeWidths { get => _widths; set => _widths = Gradient.Check(value); }
+
+    public Rgba FillColor { get => _fill[0]; set => _fill = [value]; }
+
+    /// <summary>Colours spread across the shape along GradientDirection.</summary>
+    public IReadOnlyList<Rgba> FillColors { get => _fill; set => _fill = Gradient.Check(value); }
+
+    public Vector3 GradientDirection { get; set; } = Vector3.UnitX;
+
     public float FillOpacity { get; set; }
+
+    /// <summary>Draw the outline behind the fill, to make text readable over other things.</summary>
+    public bool StrokeBehind { get; set; }
 
     public int CurveCount => Points.Count / 2;
 
@@ -280,18 +301,16 @@ public class VMobject : Mobject
     }
 
     /// <summary>Blends aligned paths and their styles (call AlignPoints first).</summary>
-    public void Interpolate(VMobject from, VMobject to, float alpha)
+    public override void Interpolate(Mobject from, Mobject to, float alpha)
     {
-        if (from.Points.Count != to.Points.Count)
-            throw new InvalidOperationException("Paths are not aligned.");
+        base.Interpolate(from, to, alpha);
+        if (from is not VMobject a || to is not VMobject b) return;
 
-        Points.Clear();
-        for (var i = 0; i < from.Points.Count; i++)
-            Points.Add(Vector3.Lerp(from.Points[i], to.Points[i], alpha));
-
-        StrokeColor = Rgba.Lerp(from.StrokeColor, to.StrokeColor, alpha);
-        FillColor = Rgba.Lerp(from.FillColor, to.FillColor, alpha);
-        StrokeWidth = float.Lerp(from.StrokeWidth, to.StrokeWidth, alpha);
-        FillOpacity = float.Lerp(from.FillOpacity, to.FillOpacity, alpha);
+        _stroke = Gradient.Blend(a._stroke, b._stroke, alpha);
+        _fill = Gradient.Blend(a._fill, b._fill, alpha);
+        _widths = Gradient.Blend(a._widths, b._widths, alpha);
+        FillOpacity = float.Lerp(a.FillOpacity, b.FillOpacity, alpha);
+        GradientDirection = Vector3.Lerp(a.GradientDirection, b.GradientDirection, alpha);
+        StrokeBehind = alpha < 0.5f ? a.StrokeBehind : b.StrokeBehind;
     }
 }

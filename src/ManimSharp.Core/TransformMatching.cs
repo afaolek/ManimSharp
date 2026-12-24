@@ -43,8 +43,7 @@ public class TransformMatchingTex(VMobject source, VMobject destination) : Anima
     private static VMobject Invisible(VMobject m)
     {
         var copy = m.Copy();
-        copy.FillOpacity = 0;
-        copy.StrokeColor = copy.StrokeColor with { A = 0 };
+        copy.Opacity = 0;
         return copy;
     }
 
