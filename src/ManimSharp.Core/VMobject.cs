@@ -128,6 +128,36 @@ public class VMobject : Mobject
         return result;
     }
 
+    /// <summary>Splits the longest curves to add this many more, without changing the shape.</summary>
+    public VMobject InsertCurves(int count)
+    {
+        for (; count > 0 && CurveCount > 0; count--)
+        {
+            var best = -1;
+            var longest = 0f;
+            for (var i = 0; i < CurveCount; i++)
+            {
+                if (IsBreak(i)) continue;
+                var length = CurveLength(i);
+                if (length > longest) (best, longest) = (i, length);
+            }
+            if (best < 0) break;
+            var (a0, h, a1) = Curve(best);
+            Vector3 first = Vector3.Lerp(a0, h, 0.5f), second = Vector3.Lerp(h, a1, 0.5f);
+            Points[2 * best + 1] = first;
+            Points.InsertRange(2 * best + 2, [(first + second) / 2, second]);
+        }
+        return this;
+    }
+
+    /// <summary>How far along the path (0 to 1) the nearest point to the given one lies.</summary>
+    public float ProportionFromPoint(Vector3 point)
+    {
+        const int samples = 500;
+        return Enumerable.Range(0, samples + 1).Select(i => (float)i / samples)
+            .MinBy(t => Vector3.DistanceSquared(PointFromProportion(t), point));
+    }
+
     // ---------- Queries ----------
 
     public static Vector3 Evaluate(Vector3 a0, Vector3 h, Vector3 a1, float t) =>

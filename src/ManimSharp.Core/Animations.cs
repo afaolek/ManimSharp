@@ -137,10 +137,11 @@ public class MoveToTarget(Mobject target) : Transform(target,
 public static class AnimateExtensions
 {
     /// <summary>ManimGL's .animate: square.Animate(s => s.Shift(v).Scale(2))</summary>
-    public static Transform Animate<T>(this T mobject, Action<T> change) where T : Mobject
+    public static Transform Animate<T>(this T mobject, Action<T> change,
+        float runTime = 1, Func<float, float>? rate = null) where T : Mobject
     {
         var destination = mobject.Copy();
         change(destination);
-        return new Transform(mobject, destination);
+        return new Transform(mobject, destination) { RunTime = runTime, Rate = rate ?? Rates.Smooth };
     }
 }

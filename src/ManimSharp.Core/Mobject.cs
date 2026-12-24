@@ -33,6 +33,28 @@ public class Mobject
     public virtual float Height { get { var (min, max) = Bounds(); return max.Y - min.Y; } }
     public float Depth { get { var (min, max) = Bounds(); return max.Z - min.Z; } }
 
+    /// <summary>The first child is number 0.</summary>
+    public Mobject this[int index] => Submobjects[index];
+
+    /// <summary>The first point of the first part that has any.</summary>
+    public Vector3 Start => Family().First(m => m.Points.Count > 0).Points[0];
+
+    /// <summary>The last point of the last part that has any.</summary>
+    public Vector3 End => Family().Last(m => m.Points.Count > 0).Points[^1];
+
+    public Mobject Remove(params ReadOnlySpan<Mobject> children)
+    {
+        foreach (var child in children) Submobjects.Remove(child);
+        return this;
+    }
+
+    /// <summary>Adds children behind the existing ones.</summary>
+    public Mobject AddToBack(params ReadOnlySpan<Mobject> children)
+    {
+        Submobjects.InsertRange(0, children.ToArray());
+        return this;
+    }
+
     public Vector3 Left => GetCorner(-Vector3.UnitX);
     public Vector3 Right => GetCorner(Vector3.UnitX);
     public Vector3 Top => GetCorner(Vector3.UnitY);

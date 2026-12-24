@@ -14,6 +14,8 @@ public class VGroup : VMobject
     {
         foreach (var item in items) Add(item);
     }
+
+    public new VMobject this[int index] => (VMobject)Submobjects[index];
 }
 
 public static class Layout
