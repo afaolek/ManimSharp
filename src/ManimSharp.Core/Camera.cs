@@ -13,6 +13,7 @@ public class CameraFrame : VMobject
 
     public float Theta { get; set; }
     public float Phi { get; set; }
+    public float Gamma { get; set; } // roll about the viewing direction
 
     public CameraFrame()
     {
@@ -32,7 +33,9 @@ public class CameraFrame : VMobject
         const float toRadians = MathF.PI / 180;
         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -Theta * toRadians);
         var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -Phi * toRadians);
-        return Vector3.Transform(Vector3.Transform(direction, turn), tilt);
+        var roll = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -Gamma * toRadians);
+        var turned = Vector3.Transform(Vector3.Transform(direction, turn), tilt);
+        return Vector3.Transform(turned, roll);
     }
 
     /// <summary>
@@ -50,16 +53,17 @@ public class CameraFrame : VMobject
     }
 }
 
-public class Reorient(CameraFrame frame, float theta, float phi) : Animation(frame)
+public class Reorient(CameraFrame frame, float theta, float phi, float? gamma = null) : Animation(frame)
 {
-    private float _theta, _phi;
+    private float _theta, _phi, _gamma;
 
-    public override void Begin() => (_theta, _phi) = (frame.Theta, frame.Phi);
+    public override void Begin() => (_theta, _phi, _gamma) = (frame.Theta, frame.Phi, frame.Gamma);
 
     public override void Interpolate(float alpha)
     {
         frame.Theta = float.Lerp(_theta, theta, alpha);
         frame.Phi = float.Lerp(_phi, phi, alpha);
+        frame.Gamma = float.Lerp(_gamma, gamma ?? _gamma, alpha);
     }
 }
 

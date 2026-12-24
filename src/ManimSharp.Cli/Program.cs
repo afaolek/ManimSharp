@@ -11,40 +11,39 @@ if (args.Contains("--live"))
     return;
 }
 
-var scene = new PolishDemo();
-
 // --from 2 jumps to the third Play call.
 var from = Array.IndexOf(args, "--from");
-if (from >= 0 && from + 1 < args.Length) scene.StartAt = int.Parse(args[from + 1]);
+var startAt = from >= 0 && from + 1 < args.Length ? int.Parse(args[from + 1]) : 0;
+Scene Make() => new ThreeDDemo { StartAt = startAt };
 
 if (args.Contains("--write"))
 {
-    var path = Path.GetFullPath($"{scene.GetType().Name}.mp4");
-    VideoWriter.Write(scene, path);
+    var path = Path.GetFullPath($"{nameof(ThreeDDemo)}.mp4");
+    VideoWriter.Write(Make, path);
     Console.WriteLine($"Saved {path}");
 }
 else
 {
-    PreviewWindow.Show(scene);
+    PreviewWindow.Show(Make());
 }
 
-class PolishDemo : Scene
+class ThreeDDemo : Scene
 {
     public override void Construct()
     {
-        var title = new PlainText("Square numbers").ToEdge(Dir.Up);
-        var dots = new VGroup();
-        for (var row = 0; row < 4; row++)
-            for (var col = 0; col < 4; col++)
-                dots.Add(new Dot(new Vector3(col * 0.6f - 0.9f, row * 0.6f - 0.9f, 0), 0.15f));
+        var axes = new ThreeDAxes(new Range(-3, 3), new Range(-3, 3), new Range(-2, 2));
+        var labels = axes.Labels();
+        var surface = axes.Graph((x, y) => MathF.Sin(x) * MathF.Cos(y));
+        var title = new Tex(@"z = \sin x \cos y").Shift(new Vector3(-4, 3, 0)).FixInFrame();
 
-        var result = new Tex("4^2 = 16").NextTo(dots, Dir.Down, 0.8f);
-        var box = new SurroundingRectangle(result);
+        Frame.Theta = 30;
+        Frame.Phi = 70;
 
-        Play(new Write(title));
-        Play(new LaggedStart([.. dots.Submobjects.Cast<VMobject>().Select(d => new GrowFromCenter(d))]));
-        Play(new Write(result));
-        Play(new Succession(new Indicate(dots), new ShowCreation(box), new Indicate(result)));
-        Wait(2);
+        Play(new ShowCreation(axes), new FadeIn(labels), new Write(title));
+        Play(new ShowCreation(surface) { RunTime = 2 });
+        Play(new Reorient(Frame, 120, 60) { RunTime = 3 });
+        Play(new Reorient(Frame, 120, 60, gamma: 15));
+        Play(new Reorient(Frame, 30, 70, gamma: 0) { RunTime = 2 });
+        Wait();
     }
 }

@@ -14,6 +14,9 @@ public class Mobject
     /// <summary>Stays put on screen while the camera moves (titles, captions).</summary>
     public bool FixedInFrame { get; set; }
 
+    /// <summary>Always turned towards the viewer, though placed in 3D (labels).</summary>
+    public bool FacesCamera { get; set; }
+
     public Mobject Add(params ReadOnlySpan<Mobject> children)
     {
         foreach (var child in children) Submobjects.Add(child);

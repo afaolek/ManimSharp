@@ -7,6 +7,9 @@ public interface IFrameSink
 
     /// <summary>Sinks that draw use this to know where the camera is.</summary>
     void UseCamera(CameraFrame camera) { }
+
+    /// <summary>Called at the start of every Play and Wait.</summary>
+    void BeginSegment(int index) { }
 }
 
 public abstract class Scene
@@ -15,6 +18,7 @@ public abstract class Scene
     private IFrameSink _sink = null!;
     private int _fps;
     private int _play = -1;
+    private int _segment;
 
     /// <summary>Skip straight to this Play call (counting from 0) when iterating on a scene.</summary>
     public int StartAt { get; set; }
@@ -31,6 +35,7 @@ public abstract class Scene
         (_sink, _fps) = (sink, fps);
         _mobjects.Clear();
         _play = -1;
+        _segment = 0;
         sink.UseCamera(Frame);
         Construct();
     }
@@ -57,6 +62,7 @@ public abstract class Scene
         if (animations.IsEmpty) return;
         var active = animations.ToArray();
         _play++;
+        _sink.BeginSegment(_segment++);
 
         foreach (var a in active)
         {
@@ -86,6 +92,7 @@ public abstract class Scene
 
     public void Wait(float seconds = 1)
     {
+        _sink.BeginSegment(_segment++);
         for (var i = (int)MathF.Round(seconds * _fps); i > 0; i--)
             EmitFrame();
     }

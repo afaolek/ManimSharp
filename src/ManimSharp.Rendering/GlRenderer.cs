@@ -65,26 +65,31 @@ public sealed class GlRenderer : IDisposable
 
         var shapes = new List<(VMobject Shape, List<List<Vector3>> Paths, bool Fixed, float Depth)>();
 
-        foreach (var root in mobjects)
-            foreach (var v in root.Family().OfType<VMobject>())
-            {
-                if (v is Surface || v.CurveCount == 0) continue;
-                var paths = v.Subpaths(); // copies, so projecting them is safe
-
-                var isFixed = root.FixedInFrame || v.FixedInFrame;
-                float depth = 0;
-                var count = 0;
-                if (!isFixed)
-                    foreach (var path in paths)
-                        for (var i = 0; i < path.Count; i++)
+        foreach (var (v, isFixed, anchor) in Walk(mobjects, false, null))
+        {
+            if (v is Surface || v.CurveCount == 0) continue;
+            var paths = v.Subpaths(); // copies, so projecting them is safe
+            float depth = 0;
+            var count = 0;
+            if (!isFixed)
+                foreach (var path in paths)
+                    for (var i = 0; i < path.Count; i++)
+                    {
+                        Vector3 p;
+                        if (anchor is { } centre)
                         {
-                            var p = Camera.Project(path[i]);
-                            depth += p.Z;
-                            count++;
-                            path[i] = p with { Z = p.Z + LineLift };
+                            // Project only the anchor; keep the shape flat to the screen.
+                            var at = Camera.Project(centre);
+                            var offset = (path[i] - centre) * zoom;
+                            p = new(at.X + offset.X, at.Y + offset.Y, at.Z);
                         }
-                shapes.Add((v, paths, isFixed, count > 0 ? depth / count : 0));
-            }
+                        else p = Camera.Project(path[i]);
+                        depth += p.Z;
+                        count++;
+                        path[i] = p with { Z = p.Z + LineLift };
+                    }
+            shapes.Add((v, paths, isFixed, count > 0 ? depth / count : 0));
+        }
 
         // Painter's algorithm: far things first, fixed overlays last.
         foreach (var (v, paths, isFixed, _) in shapes.OrderBy(s => s.Fixed).ThenBy(s => s.Depth))
@@ -107,6 +112,20 @@ public sealed class GlRenderer : IDisposable
                 Submit(_strokeMesh, CurveGeometry.Stroke(paths, radius));
                 Cover(CurveGeometry.Cover(paths, radius), v.StrokeColor);
             }
+        }
+    }
+
+    /// <summary>Every VMobject, with the flags it inherits from its parents.</summary>
+    private static IEnumerable<(VMobject Shape, bool Fixed, Vector3? Anchor)> Walk(
+        IEnumerable<Mobject> mobjects, bool isFixed, Vector3? anchor)
+    {
+        foreach (var m in mobjects)
+        {
+            var fixedHere = isFixed || m.FixedInFrame;
+            var anchorHere = anchor ?? (m.FacesCamera ? (Vector3?)m.Center : null);
+            if (m is VMobject v) yield return (v, fixedHere, anchorHere);
+            foreach (var child in Walk(m.Submobjects, fixedHere, anchorHere))
+                yield return child;
         }
     }
 
