@@ -4,4 +4,6 @@
   <Project Path="src/ManimSharp.Text/ManimSharp.Text.csproj" />
   <Project Path="src/ManimSharp.Interactive/ManimSharp.Interactive.csproj" />
   <Project Path="src/ManimSharp.Cli/ManimSharp.Cli.csproj" />
+  <Project Path="tests/ManimSharp.Tests/ManimSharp.Tests.csproj" />
+  <Project Path="samples/ManimSharp.Samples/ManimSharp.Samples.csproj" />
 </Solution>

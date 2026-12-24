@@ -30,7 +30,8 @@ public sealed class PreviewWindow : IFrameSink
             Size = new Vector2D<int>(1280, 720),
             Samples = 4,
             PreferredStencilBufferBits = 8,
-            PreferredDepthBufferBits = 24
+            PreferredDepthBufferBits = 24,
+            API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core, ContextFlags.ForwardCompatible, new APIVersion(4, 0))
         };
 
         using var window = Window.Create(options);

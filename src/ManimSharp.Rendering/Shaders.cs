@@ -1,0 +1,131 @@
+namespace ManimSharp.Rendering;
+
+internal static class Shaders
+{
+    public const string FillVertex = """
+        #version 400 core
+        layout (location = 0) in vec3 position;
+        layout (location = 1) in vec2 curve;
+        uniform vec2 halfFrame;
+        sample out vec2 uv;
+        void main() {
+            uv = curve;
+            gl_Position = vec4(position.xy / halfFrame, -position.z / 100.0, 1.0);
+        }
+        """;
+
+    // Loop-Blinn: inside a curve triangle, the curve itself is u*u = v.
+    public const string FillFragment = """
+        #version 400 core
+        sample in vec2 uv;
+        uniform vec4 color;
+        out vec4 result;
+        void main() {
+            if (uv.x * uv.x > uv.y) discard;
+            result = color;
+        }
+        """;
+
+    public const string StrokeVertex = """
+        #version 400 core
+        layout (location = 0) in vec2 position;
+        layout (location = 1) in vec2 start;
+        layout (location = 2) in vec2 handle;
+        layout (location = 3) in vec2 end;
+        layout (location = 4) in vec3 depths;
+        uniform vec2 halfFrame;
+        sample out vec2 point;
+        flat out vec2 A, B, C;
+        flat out vec3 Z;
+        void main() {
+            point = position;
+            A = start; B = handle; C = end; Z = depths;
+            gl_Position = vec4(position / halfFrame, 0.0, 1.0);
+        }
+        """;
+
+    // Keeps the pixels within 'radius' of the curve, which also rounds joins and caps.
+    // The cubic solver follows Inigo Quilez's quadratic Bezier distance function.
+    public const string StrokeFragment = """
+        #version 400 core
+        sample in vec2 point;
+        flat in vec2 A, B, C;
+        flat in vec3 Z;
+        uniform float radius;
+        out vec4 result;
+
+        float dot2(vec2 v) { return dot(v, v); }
+
+        // Returns (squared distance, parameter of the nearest point).
+        vec2 segment(vec2 p) {
+            vec2 line = C - A;
+            float t = clamp(dot(p - A, line) / max(dot2(line), 1e-12), 0.0, 1.0);
+            return vec2(dot2(p - A - line * t), t);
+        }
+
+        vec2 nearest(vec2 p) {
+            vec2 chord = C - A;
+            vec2 a = B - A;
+            float bend = chord.x * a.y - chord.y * a.x;
+            float along = dot(a, chord);
+            // Straight pieces would make the cubic degenerate.
+            if (bend * bend <= 1e-6 * dot2(chord) * dot2(chord) && along >= 0.0 && along <= dot2(chord))
+                return segment(p);
+
+            vec2 b = A - 2.0 * B + C;
+            if (dot2(b) < 1e-10) return segment(p);
+            vec2 c = a * 2.0;
+            vec2 d = A - p;
+            float kk = 1.0 / dot2(b);
+            float kx = kk * dot(a, b);
+            float ky = kk * (2.0 * dot2(a) + dot(d, b)) / 3.0;
+            float kz = kk * dot(d, a);
+            float q1 = ky - kx * kx;
+            float q = kx * (2.0 * kx * kx - 3.0 * ky) + kz;
+            float h = q * q + 4.0 * q1 * q1 * q1;
+
+            if (h >= 0.0) {
+                vec2 x = (vec2(sqrt(h), -sqrt(h)) - q) / 2.0;
+                vec2 r = sign(x) * pow(abs(x), vec2(1.0 / 3.0));
+                float t = clamp(r.x + r.y - kx, 0.0, 1.0);
+                return vec2(dot2(d + (c + b * t) * t), t);
+            }
+            float z = sqrt(-q1);
+            float v = acos(clamp(q / (q1 * z * 2.0), -1.0, 1.0)) / 3.0;
+            float m = cos(v);
+            float n = sin(v) * 1.732050808;
+            vec2 t = clamp(vec2(m + m, -n - m) * z - kx, 0.0, 1.0);
+            float first = dot2(d + (c + b * t.x) * t.x);
+            float second = dot2(d + (c + b * t.y) * t.y);
+            return first < second ? vec2(first, t.x) : vec2(second, t.y);
+        }
+
+        void main() {
+            vec2 found = nearest(point);
+            if (found.x > radius * radius) discard;
+            float t = found.y;
+            float depth = mix(mix(Z.x, Z.y, t), mix(Z.y, Z.z, t), t);
+            gl_FragDepth = 0.5 - depth / 200.0;
+            result = vec4(1.0);
+        }
+        """;
+
+    public const string MeshVertex = """
+        #version 400 core
+        layout (location = 0) in vec3 position;
+        layout (location = 1) in vec4 vertexColor;
+        uniform vec2 halfFrame;
+        out vec4 shade;
+        void main() {
+            shade = vertexColor;
+            gl_Position = vec4(position.xy / halfFrame, -position.z / 100.0, 1.0);
+        }
+        """;
+
+    public const string MeshFragment = """
+        #version 400 core
+        in vec4 shade;
+        out vec4 result;
+        void main() { result = shade; }
+        """;
+}

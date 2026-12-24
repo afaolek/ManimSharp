@@ -27,7 +27,7 @@ public sealed class VideoWriter : IFrameSink
     public static void Write(Scene scene, string path, int width = 1920, int height = 1080, int fps = 30)
     {
         // A hidden window is the simplest way to get an OpenGL context.
-        var options = WindowOptions.Default with { IsVisible = false, Size = new Vector2D<int>(64, 64) };
+        var options = WindowOptions.Default with { IsVisible = false, API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core, ContextFlags.ForwardCompatible, new APIVersion(4, 0)), Size = new Vector2D<int>(64, 64) };
         using var window = Window.Create(options);
         window.Initialize();
 

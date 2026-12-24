@@ -1,0 +1,15 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>15</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ManimSharp.Core\ManimSharp.Core.csproj" />
+    <ProjectReference Include="..\..\src\ManimSharp.Text\ManimSharp.Text.csproj" />
+  </ItemGroup>
+
+</Project>
