@@ -260,6 +260,14 @@ public class VMobject : Mobject
                 throw new InvalidOperationException("Surfaces and images can only morph into ones with the same layout.");
             return;
         }
+        if (a is DotCloud || b is DotCloud)
+        {
+            if (a is not DotCloud || b is not DotCloud || a.Points.Count == 0 || b.Points.Count == 0)
+                throw new InvalidOperationException("Dot clouds can only morph into other dot clouds.");
+            var (shorter, longer) = a.Points.Count < b.Points.Count ? (a, b) : (b, a);
+            for (var i = 0; shorter.Points.Count < longer.Points.Count; i++) shorter.Points.Add(shorter.Points[i]);
+            return;
+        }
         if (a.Points.Count == 0 && b.Points.Count == 0) return;
         if (a.Points.Count == 0) a.StartNewPath(b.Center);
         if (b.Points.Count == 0) b.StartNewPath(a.Center);

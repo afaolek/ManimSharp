@@ -13,6 +13,9 @@ public class CameraFrame : VMobject
 
     public float Theta { get; set; }
     public float Phi { get; set; }
+    /// <summary>Where the light comes from, as seen by the viewer (right, up, towards you).</summary>
+    public Vector3 LightDirection { get; set; } = new(-0.4f, 0.6f, 0.7f);
+
     public float Gamma { get; set; } // roll about the viewing direction
 
     public CameraFrame()

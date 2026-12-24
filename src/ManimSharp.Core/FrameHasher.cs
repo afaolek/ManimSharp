@@ -76,6 +76,16 @@ public sealed class FrameHasher(string settings) : IFrameSink
         }
         if (m is CameraFrame c) { Number(c.Theta); Number(c.Phi); Number(c.Gamma); }
 
+        if (m is DotCloud dots) { Number(dots.Radius); Number(dots.Glow); Number(dots.From); Number(dots.To); }
+        if (m is Surface s)
+        {
+            var mat = s.Material;
+            Number(mat.Ambient); Number(mat.Diffuse); Number(mat.Shine); Number(mat.Sharpness);
+            if (s.Texture is not null) _hash.AppendData(s.Texture.Digest);
+            foreach (var c3 in s.VertexColors ?? []) { Number(c3.R); Number(c3.G); Number(c3.B); Number(c3.A); }
+        }
+        if (m is CameraFrame lamp) { Number(lamp.LightDirection.X); Number(lamp.LightDirection.Y); Number(lamp.LightDirection.Z); }
+
         if (m is ImageMobject image) _hash.AppendData(image.Digest);
 
         Number(m.Submobjects.Count);

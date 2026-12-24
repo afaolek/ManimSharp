@@ -158,18 +158,63 @@ internal static class Shaders
         #version 400 core
         layout (location = 0) in vec3 position;
         layout (location = 1) in vec4 vertexColor;
+        layout (location = 2) in vec2 vertexLight;
+        layout (location = 3) in vec2 texel;
         uniform vec2 halfFrame;
-        out vec4 shade;
+        out vec4 base;
+        out vec2 light;
+        out vec2 uv;
         void main() {
-            shade = vertexColor;
+            base = vertexColor; light = vertexLight; uv = texel;
             gl_Position = vec4(position.xy / halfFrame, -position.z / 100.0, 1.0);
         }
         """;
 
     public const string MeshFragment = """
         #version 400 core
-        in vec4 shade;
+        in vec4 base;
+        in vec2 light;
+        in vec2 uv;
+        uniform int textured;
+        uniform sampler2D picture;
         out vec4 result;
-        void main() { result = shade; }
+        void main() {
+            vec4 c = base;
+            if (textured == 1) {
+                vec4 t = texture(picture, uv);
+                c = vec4(t.rgb, t.a * base.a);
+            }
+            result = vec4(clamp(c.rgb * light.x + light.y, 0.0, 1.0), c.a);
+        }
+        """;
+
+    public const string DotVertex = """
+        #version 400 core
+        layout (location = 0) in vec3 position;
+        layout (location = 1) in vec2 corner;
+        layout (location = 2) in vec4 vertexColor;
+        layout (location = 3) in float vertexGlow;
+        uniform vec2 halfFrame;
+        sample out vec2 at;
+        out vec4 tint;
+        out float glow;
+        void main() {
+            at = corner; tint = vertexColor; glow = vertexGlow;
+            gl_Position = vec4(position.xy / halfFrame, -position.z / 100.0, 1.0);
+        }
+        """;
+
+    public const string DotFragment = """
+        #version 400 core
+        sample in vec2 at;
+        in vec4 tint;
+        in float glow;
+        out vec4 result;
+        void main() {
+            float d = length(at);
+            if (d > 1.0) discard;
+            float alpha = glow > 0.0 ? tint.a * pow(1.0 - d, glow) : tint.a;
+            result = vec4(tint.rgb, alpha);
+        }
         """;
 }

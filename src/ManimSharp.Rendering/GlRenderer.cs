@@ -13,15 +13,22 @@ public sealed class GlRenderer : IDisposable
     private const float LineLift = 0.03f; // keeps lines lying on a surface visible
 
     [StructLayout(LayoutKind.Sequential)]
-    private record struct MeshVertex(Vector3 Position, Vector4 Color);
+    private record struct MeshVertex(Vector3 Position, Vector4 Color, Vector2 Light, Vector2 Uv);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private record struct DotVertex(Vector3 Position, Vector2 Corner, Vector4 Color, float Glow);
 
     private readonly record struct Mesh(uint Array, uint Buffer);
 
     private readonly GL _gl;
-    private readonly uint _fill, _stroke, _surface, _image;
+    private readonly uint _fill, _stroke, _surface, _image, _dot;
     private readonly Mesh _imageMesh;
     private readonly Dictionary<byte[], uint> _textures = [];
     private readonly Mesh _fillMesh, _strokeMesh, _surfaceMesh;
+
+    private readonly Mesh _dotMesh;
+    private readonly List<StrokeVertex> _batch = [];
+    private bool _batchFixed;
 
     public CameraFrame Camera { get; set; } = new();
 
@@ -34,7 +41,9 @@ public sealed class GlRenderer : IDisposable
 
         _fillMesh = CreateMesh<FillVertex>(3, 2);
         _strokeMesh = CreateMesh<StrokeVertex>(2, 2, 2, 2, 3, 2, 4, 4);
-        _surfaceMesh = CreateMesh<MeshVertex>(3, 4);
+        _surfaceMesh = CreateMesh<MeshVertex>(3, 4, 2, 2);
+        _dot = CreateProgram(Shaders.DotVertex, Shaders.DotFragment);
+        _dotMesh = CreateMesh<DotVertex>(3, 2, 4, 1);
         _image = CreateProgram(Shaders.ImageVertex, Shaders.ImageFragment);
         _imageMesh = CreateMesh<FillVertex>(3, 2);
     }
@@ -55,7 +64,7 @@ public sealed class GlRenderer : IDisposable
         _gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
         _gl.DepthFunc(DepthFunction.Lequal);
 
-        foreach (var program in (ReadOnlySpan<uint>)[_fill, _stroke, _surface, _image])
+        foreach (var program in (ReadOnlySpan<uint>)[_fill, _stroke, _surface, _image, _dot])
         {
             _gl.UseProgram(program);
             _gl.Uniform2(_gl.GetUniformLocation(program, "halfFrame"), half.X, half.Y);
@@ -72,7 +81,7 @@ public sealed class GlRenderer : IDisposable
         foreach (var (v, isFixed, anchor, opacity, z) in Walk(mobjects, false, null, 1, 0))
         {
             if (v is Surface || v.Points.Count == 0 || opacity <= 0) continue;
-            var paths = v is ImageMobject ? [[.. v.Points]] : v.Subpaths(); // copies, so projecting them is safe
+            var paths = v is ImageMobject or DotCloud ? [[.. v.Points]] : v.Subpaths(); // copies, so projecting them is safe
             float depth = 0;
             var count = 0;
             if (!isFixed)
@@ -99,16 +108,69 @@ public sealed class GlRenderer : IDisposable
         foreach (var (v, paths, isFixed, _, opacity, _) in
                  shapes.OrderBy(s => s.Fixed).ThenBy(s => s.Z).ThenBy(s => s.Depth))
         {
-            if (v is ImageMobject image)
+            if (v is ImageMobject or DotCloud)
             {
-                DrawImage(image, paths[0], !isFixed, opacity);
+                Flush();
+                if (v is ImageMobject image) DrawImage(image, paths[0], !isFixed, opacity);
+                else DrawDots((DotCloud)v, paths[0], isFixed, zoom, opacity);
                 continue;
             }
 
+            // Opaque outlines look the same however they overlap, so many can share one draw call.
+            if (Batchable(v, opacity))
+            {
+                if (_batch.Count > 0 && (_batchFixed != isFixed || _batch.Count > 60000)) Flush();
+                _batchFixed = isFixed;
+                _batch.AddRange(CurveGeometry.Stroke(paths, v.StrokeColors, v.StrokeWidths,
+                    StrokeUnit * (isFixed ? 1 : zoom), opacity));
+                continue;
+            }
+
+            Flush();
             if (v.StrokeBehind) DrawStroke(v, paths, isFixed, zoom, opacity);
             DrawFill(v, paths, isFixed, opacity);
             if (!v.StrokeBehind) DrawStroke(v, paths, isFixed, zoom, opacity);
         }
+        Flush();
+    }
+
+    private static bool Batchable(VMobject v, float opacity) =>
+        v.FillOpacity * opacity <= 0 && opacity >= 1 && v.StrokeColors.All(c => c.A >= 1);
+
+    private void Flush()
+    {
+        if (_batch.Count == 0) return;
+        if (_batchFixed) _gl.Disable(EnableCap.DepthTest);
+        else _gl.Enable(EnableCap.DepthTest);
+        _gl.Disable(EnableCap.StencilTest);
+        _gl.ColorMask(true, true, true, true);
+        _gl.UseProgram(_stroke);
+        Submit(_strokeMesh, _batch.ToArray());
+        _batch.Clear();
+        _gl.Enable(EnableCap.StencilTest);
+    }
+
+    private void DrawDots(DotCloud cloud, List<Vector3> centres, bool isFixed, float zoom, float opacity)
+    {
+        var radius = cloud.Radius * (isFixed ? 1 : zoom);
+        var (first, last) = ((int)MathF.Round(cloud.From * centres.Count), (int)MathF.Round(cloud.To * centres.Count));
+        var vertices = new List<DotVertex>();
+        for (var i = first; i < last; i++)
+        {
+            var c = Gradient.At(cloud.FillColors, centres.Count == 1 ? 0 : (float)i / (centres.Count - 1));
+            var color = new Vector4(c.R, c.G, c.B, c.A * opacity);
+            foreach (var corner in (ReadOnlySpan<Vector2>)
+                     [new(-1, -1), new(1, -1), new(1, 1), new(-1, -1), new(1, 1), new(-1, 1)])
+                vertices.Add(new(centres[i] + new Vector3(corner * radius, 0), corner, color, cloud.Glow));
+        }
+
+        if (isFixed) _gl.Disable(EnableCap.DepthTest);
+        else _gl.Enable(EnableCap.DepthTest);
+        _gl.Disable(EnableCap.StencilTest);
+        _gl.ColorMask(true, true, true, true);
+        _gl.UseProgram(_dot);
+        Submit(_dotMesh, vertices.ToArray());
+        _gl.Enable(EnableCap.StencilTest);
     }
 
     private void DrawFill(VMobject v, List<List<Vector3>> paths, bool isFixed, float opacity)
@@ -192,21 +254,7 @@ public sealed class GlRenderer : IDisposable
 
     private unsafe void DrawImage(ImageMobject image, List<Vector3> corners, bool useDepth, float opacity)
     {
-        if (!_textures.TryGetValue(image.Pixels, out var texture))
-        {
-            texture = _textures[image.Pixels] = _gl.GenTexture();
-            _gl.BindTexture(TextureTarget.Texture2D, texture);
-            fixed (byte* p = image.Pixels)
-                _gl.TexImage2D(TextureTarget.Texture2D, 0, InternalFormat.Rgba8, (uint)image.PixelWidth,
-                               (uint)image.PixelHeight, 0, PixelFormat.Rgba, PixelType.UnsignedByte, p);
-            _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter,
-                             (int)TextureMinFilter.LinearMipmapLinear);
-            _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS,
-                             (int)TextureWrapMode.ClampToEdge);
-            _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT,
-                             (int)TextureWrapMode.ClampToEdge);
-            _gl.GenerateMipmap(TextureTarget.Texture2D);
-        }
+        var texture = Texture(image);
 
         if (useDepth) _gl.Enable(EnableCap.DepthTest);
         else _gl.Disable(EnableCap.DepthTest);
@@ -222,6 +270,26 @@ public sealed class GlRenderer : IDisposable
         Submit(_imageMesh, new[] { At(0, 0, 0), At(1, 1, 0), At(2, 1, 1),
                                    At(0, 0, 0), At(2, 1, 1), At(3, 0, 1) });
         _gl.Enable(EnableCap.StencilTest);
+    }
+
+    private unsafe uint Texture(ImageMobject image)
+    {
+        if (!_textures.TryGetValue(image.Pixels, out var texture))
+        {
+            texture = _textures[image.Pixels] = _gl.GenTexture();
+            _gl.BindTexture(TextureTarget.Texture2D, texture);
+            fixed (byte* p = image.Pixels)
+                _gl.TexImage2D(TextureTarget.Texture2D, 0, InternalFormat.Rgba8, (uint)image.PixelWidth,
+                               (uint)image.PixelHeight, 0, PixelFormat.Rgba, PixelType.UnsignedByte, p);
+            _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter,
+                             (int)TextureMinFilter.LinearMipmapLinear);
+            _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS,
+                             (int)TextureWrapMode.ClampToEdge);
+            _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT,
+                             (int)TextureWrapMode.ClampToEdge);
+            _gl.GenerateMipmap(TextureTarget.Texture2D);
+        }
+        return texture;
     }
 
     /// <summary>First pass: record the covered samples in the stencil, drawing no colour.</summary>
@@ -248,39 +316,71 @@ public sealed class GlRenderer : IDisposable
 
     private void DrawSurfaces(IEnumerable<Mobject> mobjects)
     {
-        var surfaces =
-            from item in Walk(mobjects, false, null, 1, 0)
-            where item.Shape is Surface && item.Shape.FillOpacity * item.Opacity > 0
-            let surface = (Surface)item.Shape
-            orderby surface.FillOpacity * item.Opacity < 1 // solid ones first
-            select (surface, isFixed: item.Fixed, opacity: item.Opacity);
+        var light = Vector3.Normalize(Camera.LightDirection);
+        var opaque = new List<(ImageMobject? Texture, MeshVertex[] Corners)>();
+        var clear = new List<(float Depth, ImageMobject? Texture, MeshVertex A, MeshVertex B, MeshVertex C)>();
 
-        _gl.UseProgram(_surface);
-        foreach (var (surface, isFixed, opacity) in surfaces)
+        foreach (var (shape, isFixed, _, opacity, _) in Walk(mobjects, false, null, 1, 0))
         {
-            var color = surface.FillColor with { A = surface.FillColor.A * surface.FillOpacity * opacity };
+            if (shape is not Surface surface || surface.FillOpacity * opacity <= 0) continue;
+            var texture = surface.Texture;
+            var alpha = surface.FillOpacity * opacity;
+            var n = surface.Resolution;
             var vertices = new MeshVertex[surface.Points.Count];
+            var solid = true;
             for (var i = 0; i < vertices.Length; i++)
             {
                 var point = surface.Points[i];
                 var normal = surface.Normal(i);
                 if (!isFixed) (point, normal) = (Camera.Project(point), Camera.ToView(normal));
-                var lit = Surface.Shade(normal, color);
-                vertices[i] = new(point, new Vector4(lit.R, lit.G, lit.B, lit.A));
+                var (diffuse, shine) = surface.Material.Light(normal, light);
+                var c = texture is null ? surface.VertexColors?[i] ?? surface.FillColor : Rgba.White;
+                solid &= c.A * alpha >= 1;
+                vertices[i] = new(point, new Vector4(c.R, c.G, c.B, c.A * alpha), new(diffuse, shine),
+                                  new((float)(i / (n + 1)) / n, (float)(i % (n + 1)) / n));
             }
 
-            var triangles = surface.Triangles();
-            var opaque = color.A >= 1;
-            if (!opaque) // blend from far to near
-                triangles = triangles.OrderBy(t => vertices[t.A].Position.Z
-                    + vertices[t.B].Position.Z + vertices[t.C].Position.Z);
-
-            _gl.Enable(EnableCap.DepthTest);
-            _gl.DepthMask(opaque);
-            Submit(_surfaceMesh, triangles
-                .SelectMany(t => new[] { vertices[t.A], vertices[t.B], vertices[t.C] })
-                .ToArray());
+            if (solid)
+                opaque.Add((texture, surface.Triangles()
+                    .SelectMany(t => new[] { vertices[t.A], vertices[t.B], vertices[t.C] }).ToArray()));
+            else
+                foreach (var (a, b, c) in surface.Triangles())
+                    clear.Add((vertices[a].Position.Z + vertices[b].Position.Z + vertices[c].Position.Z,
+                               texture, vertices[a], vertices[b], vertices[c]));
         }
+
+        _gl.Enable(EnableCap.DepthTest);
+        _gl.DepthMask(true);
+        foreach (var (texture, corners) in opaque) DrawMesh(texture, corners);
+
+        // All see-through triangles of all surfaces, from far to near.
+        _gl.DepthMask(false);
+        var run = new List<MeshVertex>();
+        ImageMobject? current = null;
+        foreach (var t in clear.OrderBy(t => t.Depth))
+        {
+            if (run.Count > 0 && !ReferenceEquals(current, t.Texture))
+            {
+                DrawMesh(current, run.ToArray());
+                run.Clear();
+            }
+            current = t.Texture;
+            run.AddRange([t.A, t.B, t.C]);
+        }
+        if (run.Count > 0) DrawMesh(current, run.ToArray());
+    }
+
+    private void DrawMesh(ImageMobject? texture, MeshVertex[] vertices)
+    {
+        _gl.UseProgram(_surface);
+        _gl.Uniform1(_gl.GetUniformLocation(_surface, "textured"), texture is null ? 0 : 1);
+        if (texture is not null)
+        {
+            _gl.ActiveTexture(TextureUnit.Texture0);
+            var id = Texture(texture);
+            _gl.BindTexture(TextureTarget.Texture2D, id);
+        }
+        Submit(_surfaceMesh, vertices);
     }
 
     private unsafe Mesh CreateMesh<T>(params ReadOnlySpan<int> sizes) where T : unmanaged
@@ -345,6 +445,9 @@ public sealed class GlRenderer : IDisposable
         _gl.DeleteProgram(_stroke);
         _gl.DeleteProgram(_surface);
         _gl.DeleteProgram(_image);
+        _gl.DeleteProgram(_dot);
+        _gl.DeleteBuffer(_dotMesh.Buffer);
+        _gl.DeleteVertexArray(_dotMesh.Array);
         _gl.DeleteBuffer(_imageMesh.Buffer);
         _gl.DeleteVertexArray(_imageMesh.Array);
         foreach (var texture in _textures.Values) _gl.DeleteTexture(texture);

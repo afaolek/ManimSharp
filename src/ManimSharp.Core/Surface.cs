@@ -9,6 +9,35 @@ public class Surface : VMobject
 
     private readonly int _n; // squares along each direction
 
+    /// <summary>Squares along each direction of the grid.</summary>
+    public int Resolution => _n;
+
+    /// <summary>How the surface reflects light.</summary>
+    public Material Material { get; set; } = Material.Default;
+
+    /// <summary>A picture wrapped over the surface, such as a map on a sphere.</summary>
+    public ImageMobject? Texture { get; set; }
+
+    /// <summary>One colour for each point, set by ColorBy.</summary>
+    public IReadOnlyList<Rgba>? VertexColors { get; private set; }
+
+    /// <summary>Colours each point by its position, for example by height.</summary>
+    public Surface ColorBy(Func<Vector3, Rgba> color)
+    {
+        VertexColors = [.. Points.Select(color)];
+        return this;
+    }
+
+    public override void Interpolate(Mobject from, Mobject to, float alpha)
+    {
+        base.Interpolate(from, to, alpha);
+        if (from is not Surface a || to is not Surface b) return;
+        Texture = alpha < 0.5f ? a.Texture : b.Texture;
+        if (a.VertexColors is null && b.VertexColors is null) { VertexColors = null; return; }
+        VertexColors = [.. Enumerable.Range(0, Points.Count).Select(i =>
+            Rgba.Lerp(a.VertexColors?[i] ?? a.FillColor, b.VertexColors?[i] ?? b.FillColor, alpha))];
+    }
+
     public Surface(Func<float, float, Vector3> at, Range u, Range v, int resolution = 60)
     {
         _n = resolution;
@@ -59,11 +88,7 @@ public class Surface : VMobject
     /// <summary>Lights both sides. The normal is in view coordinates.</summary>
     public static Rgba Shade(Vector3 normal, Rgba color)
     {
-        if (normal.Z < 0) normal = -normal;
-        var facing = Vector3.Dot(normal, Light);
-        var diffuse = 0.35f + 0.65f * MathF.Max(facing, 0);
-        var bounce = 2 * facing * normal - Light;
-        var shine = facing > 0 ? 0.25f * MathF.Pow(MathF.Max(bounce.Z, 0), 16) : 0;
+        var (diffuse, shine) = Material.Default.Light(normal, Vector3.Normalize(new(-0.4f, 0.6f, 0.7f)));
         float Lit(float c) => Math.Clamp(c * diffuse + shine, 0, 1);
         return new(Lit(color.R), Lit(color.G), Lit(color.B), color.A);
     }
@@ -101,5 +126,25 @@ public class Surface : VMobject
         foreach (var b in y.Ticks())
             mesh.Add(Curve(t => { var a = float.Lerp(x.Min, x.Max, t); return new(a, b, f(a, b)); }));
         return mesh;
+    }
+}
+
+/// <summary>Lighting of a surface: light everywhere, light from the lamp, and the highlight.</summary>
+public readonly record struct Material(float Ambient = 0.35f, float Diffuse = 0.65f, float Shine = 0.25f,
+                                       float Sharpness = 16)
+{
+    public static Material Default => new(0.35f);
+    public static Material Matte => new(0.4f, 0.6f, 0);
+    public static Material Glossy => new(0.3f, 0.7f, 0.6f, 40);
+    public static Material Flat => new(1, 0, 0);
+
+    /// <summary>The factor for the base colour and the added highlight, for a normal and light in view axes.</summary>
+    public (float Diffuse, float Shine) Light(Vector3 normal, Vector3 light)
+    {
+        if (normal.Z < 0) normal = -normal;
+        var facing = Vector3.Dot(normal, light);
+        var bounce = 2 * facing * normal - light;
+        var shine = facing > 0 && Shine > 0 ? Shine * MathF.Pow(MathF.Max(bounce.Z, 0), Sharpness) : 0;
+        return (Ambient + Diffuse * MathF.Max(facing, 0), shine);
     }
 }
