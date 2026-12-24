@@ -3,6 +3,7 @@ using ManimSharp.Core;
 using ManimSharp.Interactive;
 using ManimSharp.Rendering;
 using ManimSharp.Text;
+using Range = ManimSharp.Core.Range;
 
 if (args.Contains("--live"))
 {
@@ -13,11 +14,11 @@ if (args.Contains("--live"))
 // --from 2 jumps to the third Play call.
 var from = Array.IndexOf(args, "--from");
 var startAt = from >= 0 && from + 1 < args.Length ? int.Parse(args[from + 1]) : 0;
-Scene Make() => new MatrixDemo { StartAt = startAt };
+Scene Make() => new MediaDemo { StartAt = startAt };
 
 if (args.Contains("--write"))
 {
-    var path = Path.GetFullPath($"{nameof(MatrixDemo)}.mp4");
+    var path = Path.GetFullPath($"{nameof(MediaDemo)}.mp4");
     VideoWriter.Write(Make, path);
     Console.WriteLine($"Saved {path}");
 }
@@ -26,27 +27,32 @@ else
     PreviewWindow.Show(Make());
 }
 
-class MatrixDemo : Scene
+class MediaDemo : Scene
 {
     public override void Construct()
     {
-        var table = TexGrids.Table(new[,] { { "x", "1", "2", "3" }, { "x^2", "1", "4", "9" } });
-        Play(new ShowCreation(table.Lines));
-        Play(new Write(table));
+        const string house = """
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+              <polygon points="10,45 50,10 90,45" fill="#e06c5c"/>
+              <rect x="20" y="45" width="60" height="45" fill="#58c4dd"/>
+              <circle cx="50" cy="62" r="9" fill="none" stroke="#ffffff" stroke-width="3"/>
+              <path d="M40 90 V80 A10 10 0 0 1 60 80 V90" fill="#444444"/>
+            </svg>
+            """;
+        File.WriteAllText("house.svg", house);
+        var drawing = new SvgMobject("house.svg");
+
+        // Both files are optional: the scene runs without them.
+        if (File.Exists("click.wav")) AddSound("click.wav");
+        Play(new Write(drawing));
         Wait();
-        Play(new FadeOut(table));
 
-        var plane = new NumberPlane();
-        var arrow = new Arrow(Vector3.Zero, new Vector3(1, 2, 0)).SetColor(Rgba.Pink);
-        var matrix = TexGrids.Matrix(new[,] { { "1", "1" }, { "0", "1" } }).ToEdge(Dir.Up + Dir.Left);
-
-        Play(new ShowCreation(plane), new ShowCreation(arrow), new Write(matrix));
-        Wait();
-
-        // A shear: the point (1, 2) goes to (3, 2).
-        Play(new ApplyMatrix(plane, 1, 1, 0, 1) { RunTime = 3 },
-             new Transform(arrow, new Arrow(Vector3.Zero, new Vector3(3, 2, 0)).SetColor(Rgba.Pink))
-             { RunTime = 3 });
+        if (File.Exists("photo.png"))
+        {
+            var photo = Images.Load("photo.png", height: 3).NextTo(drawing, Dir.Right, 0.5f);
+            if (File.Exists("click.wav")) AddSound("click.wav");
+            Play(new FadeIn(photo));
+        }
         Wait(2);
     }
 }

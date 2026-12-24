@@ -19,6 +19,19 @@ public abstract class Scene
     private int _fps;
     private int _play = -1;
     private int _segment;
+    private int _emitted;
+    private readonly List<(string Path, double Seconds)> _sounds = [];
+
+    /// <summary>Sounds with the moment in the video at which each starts.</summary>
+    public IReadOnlyList<(string Path, double Seconds)> Sounds => _sounds;
+
+    /// <summary>Starts a sound at this point. Heard in written videos, not in the preview.</summary>
+    public void AddSound(string path)
+    {
+        if (!File.Exists(path)) throw new FileNotFoundException("Sound not found.", path);
+        if (StartAt == 0 || _play + 1 >= StartAt)
+            _sounds.Add((Path.GetFullPath(path), (double)_emitted / _fps));
+    }
 
     /// <summary>Skip straight to this Play call (counting from 0) when iterating on a scene.</summary>
     public int StartAt { get; set; }
@@ -36,6 +49,8 @@ public abstract class Scene
         _mobjects.Clear();
         _play = -1;
         _segment = 0;
+        _emitted = 0;
+        _sounds.Clear();
         sink.UseCamera(Frame);
         Construct();
     }
@@ -106,6 +121,10 @@ public abstract class Scene
             foreach (var update in m.Updaters)
                 update(m, 1f / _fps);
         // Skipped frames still run the updaters, so the state stays correct.
-        if (StartAt == 0 || _play >= StartAt) _sink.Emit(_mobjects);
+        if (StartAt == 0 || _play >= StartAt)
+        {
+            _sink.Emit(_mobjects);
+            _emitted++;
+        }
     }
 }

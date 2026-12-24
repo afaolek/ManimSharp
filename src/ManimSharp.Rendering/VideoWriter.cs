@@ -39,7 +39,8 @@ public sealed class VideoWriter : IFrameSink
         var settings = $"{width}x{height}@{fps} {typeof(Scene).Module.ModuleVersionId} "
                      + $"{typeof(VideoWriter).Module.ModuleVersionId}";
         var hasher = new FrameHasher(settings);
-        make().Run(hasher, fps);
+        var first = make();
+        first.Run(hasher, fps);
         var hashes = hasher.Finish();
 
         var cache = Path.Combine(Path.GetDirectoryName(path)!, ".manim-cache");
@@ -69,9 +70,29 @@ public sealed class VideoWriter : IFrameSink
         // Join the clips without encoding them again.
         var list = Path.Combine(cache, "clips.txt");
         File.WriteAllLines(list, clips.Select(c => $"file '{Path.GetFileName(c)}'"));
-        using var join = Start("-f", "concat", "-safe", "0", "-i", list, "-c", "copy", path);
-        Finish(join);
+        var sounds = first.Sounds;
+        var silent = sounds.Count == 0 ? path : Path.Combine(cache, "silent.mp4");
+        using (var join = Start("-f", "concat", "-safe", "0", "-i", list, "-c", "copy", silent))
+            Finish(join);
+        if (sounds.Count > 0) AddSounds(silent, sounds, path);
         Console.WriteLine($"Reused {reused} of {clips.Count} clips.");
+    }
+
+    private static void AddSounds(string video, IReadOnlyList<(string Path, double Seconds)> sounds, string output)
+    {
+        List<string> args = ["-i", video];
+        var filter = "";
+        for (var i = 0; i < sounds.Count; i++)
+        {
+            args.AddRange(["-i", sounds[i].Path]);
+            filter += $"[{i + 1}:a]adelay={(long)(sounds[i].Seconds * 1000)}:all=1[a{i}];";
+        }
+        filter += string.Concat(Enumerable.Range(0, sounds.Count).Select(i => $"[a{i}]"))
+                  + $"amix=inputs={sounds.Count}:normalize=0,apad[a]";
+        args.AddRange(["-filter_complex", filter, "-map", "0:v", "-map", "[a]",
+                       "-c:v", "copy", "-c:a", "aac", "-shortest", output]);
+        using var mix = Start([.. args]);
+        Finish(mix);
     }
 
     public void UseCamera(CameraFrame camera) => _renderer.Camera = camera;

@@ -64,6 +64,8 @@ public sealed class FrameHasher(string settings) : IFrameSink
                 Number(n);
         if (m is CameraFrame c) { Number(c.Theta); Number(c.Phi); Number(c.Gamma); }
 
+        if (m is ImageMobject image) _hash.AppendData(image.Digest);
+
         Number(m.Submobjects.Count);
         foreach (var child in m.Submobjects) Add(child);
     }

@@ -18,7 +18,9 @@ public sealed class GlRenderer : IDisposable
     private readonly record struct Mesh(uint Array, uint Buffer);
 
     private readonly GL _gl;
-    private readonly uint _fill, _stroke, _surface;
+    private readonly uint _fill, _stroke, _surface, _image;
+    private readonly Mesh _imageMesh;
+    private readonly Dictionary<byte[], uint> _textures = [];
     private readonly Mesh _fillMesh, _strokeMesh, _surfaceMesh;
 
     public CameraFrame Camera { get; set; } = new();
@@ -33,6 +35,8 @@ public sealed class GlRenderer : IDisposable
         _fillMesh = CreateMesh<FillVertex>(3, 2);
         _strokeMesh = CreateMesh<StrokeVertex>(2, 2, 2, 2, 3);
         _surfaceMesh = CreateMesh<MeshVertex>(3, 4);
+        _image = CreateProgram(Shaders.ImageVertex, Shaders.ImageFragment);
+        _imageMesh = CreateMesh<FillVertex>(3, 2);
     }
 
     public void Draw(IEnumerable<Mobject> mobjects, int width, int height)
@@ -51,7 +55,7 @@ public sealed class GlRenderer : IDisposable
         _gl.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
         _gl.DepthFunc(DepthFunction.Lequal);
 
-        foreach (var program in (ReadOnlySpan<uint>)[_fill, _stroke, _surface])
+        foreach (var program in (ReadOnlySpan<uint>)[_fill, _stroke, _surface, _image])
         {
             _gl.UseProgram(program);
             _gl.Uniform2(_gl.GetUniformLocation(program, "halfFrame"), half.X, half.Y);
@@ -67,8 +71,8 @@ public sealed class GlRenderer : IDisposable
 
         foreach (var (v, isFixed, anchor) in Walk(mobjects, false, null))
         {
-            if (v is Surface || v.CurveCount == 0) continue;
-            var paths = v.Subpaths(); // copies, so projecting them is safe
+            if (v is Surface || v.Points.Count == 0) continue;
+            var paths = v is ImageMobject ? [[.. v.Points]] : v.Subpaths(); // copies, so projecting them is safe
             float depth = 0;
             var count = 0;
             if (!isFixed)
@@ -94,6 +98,12 @@ public sealed class GlRenderer : IDisposable
         // Painter's algorithm: far things first, fixed overlays last.
         foreach (var (v, paths, isFixed, _) in shapes.OrderBy(s => s.Fixed).ThenBy(s => s.Depth))
         {
+            if (v is ImageMobject image)
+            {
+                DrawImage(image, paths[0], !isFixed);
+                continue;
+            }
+
             if (v.FillOpacity > 0)
             {
                 Mark(!isFixed, StencilOp.Invert);
@@ -127,6 +137,40 @@ public sealed class GlRenderer : IDisposable
             foreach (var child in Walk(m.Submobjects, fixedHere, anchorHere))
                 yield return child;
         }
+    }
+
+    private unsafe void DrawImage(ImageMobject image, List<Vector3> corners, bool useDepth)
+    {
+        if (!_textures.TryGetValue(image.Pixels, out var texture))
+        {
+            texture = _textures[image.Pixels] = _gl.GenTexture();
+            _gl.BindTexture(TextureTarget.Texture2D, texture);
+            fixed (byte* p = image.Pixels)
+                _gl.TexImage2D(TextureTarget.Texture2D, 0, InternalFormat.Rgba8, (uint)image.PixelWidth,
+                               (uint)image.PixelHeight, 0, PixelFormat.Rgba, PixelType.UnsignedByte, p);
+            _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter,
+                             (int)TextureMinFilter.LinearMipmapLinear);
+            _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS,
+                             (int)TextureWrapMode.ClampToEdge);
+            _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT,
+                             (int)TextureWrapMode.ClampToEdge);
+            _gl.GenerateMipmap(TextureTarget.Texture2D);
+        }
+
+        if (useDepth) _gl.Enable(EnableCap.DepthTest);
+        else _gl.Disable(EnableCap.DepthTest);
+        _gl.Disable(EnableCap.StencilTest);
+        _gl.ColorMask(true, true, true, true);
+        _gl.UseProgram(_image);
+        _gl.Uniform1(_gl.GetUniformLocation(_image, "opacity"), image.FillOpacity);
+        _gl.ActiveTexture(TextureUnit.Texture0);
+        _gl.BindTexture(TextureTarget.Texture2D, texture);
+
+        // Corners run top left, top right, bottom right, bottom left.
+        FillVertex At(int k, float u, float v) => new(corners[k], new(u, v));
+        Submit(_imageMesh, new[] { At(0, 0, 0), At(1, 1, 0), At(2, 1, 1),
+                                   At(0, 0, 0), At(2, 1, 1), At(3, 0, 1) });
+        _gl.Enable(EnableCap.StencilTest);
     }
 
     /// <summary>First pass: record the covered samples in the stencil, drawing no colour.</summary>
@@ -250,5 +294,9 @@ public sealed class GlRenderer : IDisposable
         _gl.DeleteProgram(_fill);
         _gl.DeleteProgram(_stroke);
         _gl.DeleteProgram(_surface);
+        _gl.DeleteProgram(_image);
+        _gl.DeleteBuffer(_imageMesh.Buffer);
+        _gl.DeleteVertexArray(_imageMesh.Array);
+        foreach (var texture in _textures.Values) _gl.DeleteTexture(texture);
     }
 }

@@ -1,4 +1,5 @@
 <Solution>
+  <Folder Name="/src/" />
   <Project Path="src/ManimSharp.Core/ManimSharp.Core.csproj" />
   <Project Path="src/ManimSharp.Rendering/ManimSharp.Rendering.csproj" />
   <Project Path="src/ManimSharp.Text/ManimSharp.Text.csproj" />

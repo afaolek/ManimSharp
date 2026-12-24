@@ -110,6 +110,30 @@ internal static class Shaders
         }
         """;
 
+    public const string ImageVertex = """
+        #version 400 core
+        layout (location = 0) in vec3 position;
+        layout (location = 1) in vec2 texel;
+        uniform vec2 halfFrame;
+        out vec2 uv;
+        void main() {
+            uv = texel;
+            gl_Position = vec4(position.xy / halfFrame, -position.z / 100.0, 1.0);
+        }
+        """;
+
+    public const string ImageFragment = """
+        #version 400 core
+        in vec2 uv;
+        uniform sampler2D picture;
+        uniform float opacity;
+        out vec4 result;
+        void main() {
+            vec4 c = texture(picture, uv);
+            result = vec4(c.rgb, c.a * opacity);
+        }
+        """;
+
     public const string MeshVertex = """
         #version 400 core
         layout (location = 0) in vec3 position;
