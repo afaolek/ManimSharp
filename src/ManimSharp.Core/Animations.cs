@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace ManimSharp.Core;
 
 public static class Rates
@@ -64,27 +66,87 @@ public class ShowCreation(Mobject target) : Animation(target)
     }
 }
 
+/// <summary>Changes opacity, and optionally position and size, over the animation.</summary>
 public abstract class Fade(Mobject target) : Animation(target)
 {
     private float _original = 1;
+    private (Mobject Part, Vector3[] Points)[] _points = [];
+    protected Vector3 Centre { get; private set; }
 
-    public override void Begin() => _original = Target.Opacity;
+    /// <summary>True when the fade also moves points.</summary>
+    protected virtual bool Moves => false;
+    protected virtual Vector3 Map(Vector3 point, float alpha) => point;
+    protected virtual bool Appears => false;
 
-    protected void SetOpacity(float factor) => Target.Opacity = _original * factor;
+    public override void Begin()
+    {
+        // Something faded out inside a group is still hidden; fading it in shows it fully.
+        _original = Appears && Target.Opacity == 0 ? 1 : Target.Opacity;
+        Centre = Target.Center;
+        _points = Moves ? [.. Target.Family().Select(m => (m, m.Points.ToArray()))] : [];
+    }
+
+    protected void Apply(float opacity, float alpha)
+    {
+        Target.Opacity = _original * opacity;
+        foreach (var (part, points) in _points)
+            for (var i = 0; i < points.Length; i++)
+                part.Points[i] = Map(points[i], alpha);
+    }
+
+    public override void CleanUp(Scene scene)
+    {
+        if (!Removes) return;
+        foreach (var (part, points) in _points)
+            for (var i = 0; i < points.Length; i++)
+                part.Points[i] = points[i];
+        // Restore opacity, unless the object is still on screen inside a group.
+        if (!scene.IsShown(Target)) Target.Opacity = _original;
+    }
 }
 
-public class FadeIn(Mobject target) : Fade(target)
+public class FadeIn(Mobject target, Vector3 shift = default, float scale = 1) : Fade(target)
 {
-    public override void Interpolate(float alpha) => SetOpacity(alpha);
+    protected override bool Appears => true;
+    protected override bool Moves => shift != default || scale != 1;
+    protected override Vector3 Map(Vector3 p, float alpha) =>
+        Centre + (p - Centre) * float.Lerp(1 / scale, 1, alpha) + shift * (alpha - 1);
+    public override void Interpolate(float alpha) => Apply(alpha, alpha);
 }
 
-public class FadeOut(Mobject target) : Fade(target)
+public class FadeOut(Mobject target, Vector3 shift = default, float scale = 1) : Fade(target)
 {
     public override bool Removes => true;
-    public override void Interpolate(float alpha) => SetOpacity(1 - alpha);
+    protected override bool Moves => shift != default || scale != 1;
+    protected override Vector3 Map(Vector3 p, float alpha) =>
+        Centre + (p - Centre) * float.Lerp(1, scale, alpha) + shift * alpha;
+    public override void Interpolate(float alpha) => Apply(1 - alpha, alpha);
+}
 
-    // Restore opacity so the object can be added again later.
-    public override void Finish() => SetOpacity(1);
+public class FadeInFromPoint(Mobject target, Vector3 point) : Fade(target)
+{
+    protected override bool Appears => true;
+    protected override bool Moves => true;
+    protected override Vector3 Map(Vector3 p, float alpha) => Vector3.Lerp(point, p, alpha);
+    public override void Interpolate(float alpha) => Apply(alpha, alpha);
+}
+
+public class FadeOutToPoint(Mobject target, Vector3 point) : Fade(target)
+{
+    public override bool Removes => true;
+    protected override bool Moves => true;
+    protected override Vector3 Map(Vector3 p, float alpha) => Vector3.Lerp(p, point, alpha);
+    public override void Interpolate(float alpha) => Apply(1 - alpha, alpha);
+}
+
+public class VFadeIn(Mobject target) : FadeIn(target);
+
+public class VFadeOut(Mobject target) : FadeOut(target);
+
+public class VFadeInThenOut : FadeIn
+{
+    public VFadeInThenOut(Mobject target) : base(target) => Rate = Rates.ThereAndBack;
+    public override bool Removes => true;
 }
 
 public class Transform(Mobject source, Mobject destination) : Animation(source)

@@ -43,7 +43,9 @@ public static class MobjectExtensions
     /// <summary>Returns the object to its saved state at once.</summary>
     public static T Restore<T>(this T m) where T : Mobject
     {
-        m.Become(m.SavedState ?? throw new InvalidOperationException("Call SaveState first."));
+        var saved = m.SavedState ?? throw new InvalidOperationException("Call SaveState first.");
+        m.Become(saved);
+        m.Opacity = saved.Opacity;
         return m;
     }
 

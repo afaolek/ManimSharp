@@ -15,6 +15,7 @@ public class AnimationGroup : Animation
 
     private readonly Item[] _items;
     private Scene? _scene;
+    private readonly float _length;
 
     public AnimationGroup(float lag, params ReadOnlySpan<Animation> animations) : base(new VGroup())
     {
@@ -26,7 +27,7 @@ public class AnimationGroup : Animation
             end = Math.Max(end, start + animations[i].RunTime);
             start += lag * animations[i].RunTime;
         }
-        RunTime = end;
+        RunTime = _length = end;
         Rate = Rates.Linear;
     }
 
@@ -41,7 +42,7 @@ public class AnimationGroup : Animation
     public override void Interpolate(float alpha)
     {
         if (_scene is null) return;
-        var time = alpha * RunTime;
+        var time = alpha * _length;
 
         foreach (var item in _items)
         {

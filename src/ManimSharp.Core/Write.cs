@@ -3,11 +3,14 @@ namespace ManimSharp.Core;
 /// <summary>Traces each part's outline, then fills it, one part after another.</summary>
 public class Write : Animation
 {
-    private const float Lag = 0.2f;
+    private readonly float _lag;
     private (VMobject Part, VMobject Full)[] _parts = [];
 
-    public Write(Mobject target) : base(target)
+    public Write(Mobject target) : this(target, 0.2f) { }
+
+    protected Write(Mobject target, float lag) : base(target)
     {
+        _lag = lag;
         RunTime = 2;
         Rate = Rates.Linear;
     }
@@ -17,11 +20,11 @@ public class Write : Animation
 
     public override void Interpolate(float alpha)
     {
-        var window = 1 / (1 + Math.Max(_parts.Length - 1, 0) * Lag);
+        var window = 1 / (1 + Math.Max(_parts.Length - 1, 0) * _lag);
         for (var i = 0; i < _parts.Length; i++)
         {
             var (part, full) = _parts[i];
-            var t = Math.Clamp((alpha - i * Lag * window) / window, 0, 1);
+            var t = Math.Clamp((alpha - i * _lag * window) / window, 0, 1);
             if (t > 0.999f) t = 1;
 
             var drawing = t < 0.5f;

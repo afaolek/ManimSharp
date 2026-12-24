@@ -55,13 +55,16 @@ public abstract class Scene
         Construct();
     }
 
+    /// <summary>True if the object is on screen, by itself or inside a group.</summary>
+    public bool IsShown(Mobject mobject) => _mobjects.Any(m => m.Family().Contains(mobject));
+
     public void Add(params ReadOnlySpan<Mobject> mobjects)
     {
         foreach (var m in mobjects)
         {
             // Never draw anything twice: skip it if it is already inside something shown,
             // and let a group take over from parts that were added one by one.
-            if (_mobjects.Any(shown => shown.Family().Contains(m))) continue;
+            if (IsShown(m)) continue;
             foreach (var part in m.Family().Skip(1)) _mobjects.Remove(part);
             _mobjects.Add(m);
         }

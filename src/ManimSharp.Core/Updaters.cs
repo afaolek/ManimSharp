@@ -31,7 +31,6 @@ public static class Updating
         target.Points.AddRange(copy.Points);
         target.Submobjects.Clear();
         target.Submobjects.AddRange(copy.Submobjects);
-        target.Opacity = copy.Opacity;
         if (target is not VMobject a || copy is not VMobject b) return;
         (a.StrokeColors, a.StrokeWidths, a.FillColors) = (b.StrokeColors, b.StrokeWidths, b.FillColors);
         (a.FillOpacity, a.GradientDirection, a.StrokeBehind) = (b.FillOpacity, b.GradientDirection, b.StrokeBehind);

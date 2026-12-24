@@ -32,15 +32,33 @@ public class GrowFromCenter(Mobject target) : Animation(target)
 {
     private Mobject _full = null!;
 
+    /// <summary>The point the object grows out of.</summary>
+    protected virtual Vector3 Origin(Mobject full) => full.Center;
+
     public override void Begin() => _full = Target.Copy();
 
     public override void Interpolate(float alpha)
     {
-        var centre = _full.Center;
+        var origin = Origin(_full);
         foreach (var (part, full) in Target.Family().Zip(_full.Family()))
             for (var i = 0; i < part.Points.Count; i++)
-                part.Points[i] = Vector3.Lerp(centre, full.Points[i], alpha);
+                part.Points[i] = Vector3.Lerp(origin, full.Points[i], alpha);
     }
+}
+
+public class GrowFromPoint(Mobject target, Vector3 point) : GrowFromCenter(target)
+{
+    protected override Vector3 Origin(Mobject full) => point;
+}
+
+public class GrowFromEdge(Mobject target, Vector3 edge) : GrowFromCenter(target)
+{
+    protected override Vector3 Origin(Mobject full) => full.GetCorner(edge);
+}
+
+public class GrowArrow(Mobject arrow) : GrowFromCenter(arrow)
+{
+    protected override Vector3 Origin(Mobject full) => full.Start;
 }
 
 /// <summary>A box around something, for drawing attention to it.</summary>
