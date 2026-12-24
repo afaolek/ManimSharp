@@ -4,6 +4,25 @@ public static class Rates
 {
     public static float Linear(float t) => t;
 
+    /// <summary>Out to the end and back again.</summary>
+    public static float ThereAndBack(float t) => Smooth(t < 0.5f ? 2 * t : 2 - 2 * t);
+
+    /// <summary>Starts slowly, ends at full speed.</summary>
+    public static float RushInto(float t) => 2 * Smooth(t / 2);
+
+    /// <summary>Starts at full speed, ends slowly.</summary>
+    public static float RushFrom(float t) => 2 * Smooth(t / 2 + 0.5f) - 1;
+
+    public static float EaseInOutSine(float t) => (1 - MathF.Cos(MathF.PI * t)) / 2;
+
+    /// <summary>Goes a little past the target, then settles.</summary>
+    public static float Overshoot(float t)
+    {
+        const float s = 1.7f;
+        var u = t - 1;
+        return 1 + (s + 1) * u * u * u + s * u * u;
+    }
+
     public static float Smooth(float t)
     {
         var s = 1 - t;

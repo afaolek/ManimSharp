@@ -3,6 +3,7 @@ using ManimSharp.Core;
 using ManimSharp.Interactive;
 using ManimSharp.Rendering;
 using ManimSharp.Text;
+using Range = ManimSharp.Core.Range;
 
 if (args.Contains("--live"))
 {
@@ -10,7 +11,11 @@ if (args.Contains("--live"))
     return;
 }
 
-var scene = new LessonDemo();
+var scene = new PolishDemo();
+
+// --from 2 jumps to the third Play call.
+var from = Array.IndexOf(args, "--from");
+if (from >= 0 && from + 1 < args.Length) scene.StartAt = int.Parse(args[from + 1]);
 
 if (args.Contains("--write"))
 {
@@ -23,35 +28,23 @@ else
     PreviewWindow.Show(scene);
 }
 
-class LessonDemo : Scene
+class PolishDemo : Scene
 {
     public override void Construct()
     {
-        var title = new PlainText("Solving a linear equation").ToEdge(Dir.Up);
-        var first = new Tex("2x + 3 = 11");
+        var title = new PlainText("Square numbers").ToEdge(Dir.Up);
+        var dots = new VGroup();
+        for (var row = 0; row < 4; row++)
+            for (var col = 0; col < 4; col++)
+                dots.Add(new Dot(new Vector3(col * 0.6f - 0.9f, row * 0.6f - 0.9f, 0), 0.15f));
+
+        var result = new Tex("4^2 = 16").NextTo(dots, Dir.Down, 0.8f);
+        var box = new SurroundingRectangle(result);
 
         Play(new Write(title));
-        Play(new Write(first));
-
-        var brace = new Brace(first, Dir.Down);
-        var note = new PlainText("Take away 3 from both sides", 0.7f).NextTo(brace, Dir.Down);
-        Play(new ShowCreation(brace), new FadeIn(note));
-        Wait(2);
-        Play(new FadeOut(brace), new FadeOut(note));
-
-        var current = first;
-        foreach (var step in new[] { "2x = 11 - 3", "2x = 8", "x = 4" })
-        {
-            var next = new Tex(step);
-            Play(new TransformMatchingTex(current, next));
-            Wait();
-            current = next;
-        }
-
-        var tail = current.Center + new Vector3(3, -1.5f, 0);
-        var arrow = new Arrow(tail, current.Center + new Vector3(0.8f, -0.3f, 0)).SetColor(Rgba.Blue);
-        var answer = new PlainText("Answer", 0.8f).NextTo(arrow, Dir.Right).Shift(new Vector3(0, -0.5f, 0));
-        Play(new ShowCreation(arrow), new Write(answer));
+        Play(new LaggedStart([.. dots.Submobjects.Cast<VMobject>().Select(d => new GrowFromCenter(d))]));
+        Play(new Write(result));
+        Play(new Succession(new Indicate(dots), new ShowCreation(box), new Indicate(result)));
         Wait(2);
     }
 }

@@ -14,6 +14,10 @@ public abstract class Scene
     private readonly List<Mobject> _mobjects = [];
     private IFrameSink _sink = null!;
     private int _fps;
+    private int _play = -1;
+
+    /// <summary>Skip straight to this Play call (counting from 0) when iterating on a scene.</summary>
+    public int StartAt { get; set; }
 
     public IReadOnlyList<Mobject> Mobjects => _mobjects;
 
@@ -26,6 +30,7 @@ public abstract class Scene
     {
         (_sink, _fps) = (sink, fps);
         _mobjects.Clear();
+        _play = -1;
         sink.UseCamera(Frame);
         Construct();
     }
@@ -33,7 +38,13 @@ public abstract class Scene
     public void Add(params ReadOnlySpan<Mobject> mobjects)
     {
         foreach (var m in mobjects)
-            if (!_mobjects.Contains(m)) _mobjects.Add(m);
+        {
+            // Never draw anything twice: skip it if it is already inside something shown,
+            // and let a group take over from parts that were added one by one.
+            if (_mobjects.Any(shown => shown.Family().Contains(m))) continue;
+            foreach (var part in m.Family().Skip(1)) _mobjects.Remove(part);
+            _mobjects.Add(m);
+        }
     }
 
     public void Remove(params ReadOnlySpan<Mobject> mobjects)
@@ -45,6 +56,7 @@ public abstract class Scene
     {
         if (animations.IsEmpty) return;
         var active = animations.ToArray();
+        _play++;
 
         foreach (var a in active)
         {
@@ -86,6 +98,7 @@ public abstract class Scene
         foreach (var m in _mobjects.Append(Frame).Distinct().SelectMany(x => x.Family()).ToArray())
             foreach (var update in m.Updaters)
                 update(m, 1f / _fps);
-        _sink.Emit(_mobjects);
+        // Skipped frames still run the updaters, so the state stays correct.
+        if (StartAt == 0 || _play >= StartAt) _sink.Emit(_mobjects);
     }
 }
