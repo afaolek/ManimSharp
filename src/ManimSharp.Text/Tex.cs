@@ -9,22 +9,71 @@ namespace ManimSharp.Text;
 public class Tex : VMobject
 {
     private const float UnitsPerPoint = 0.06f;
+    private readonly bool _textMode;
 
-    public Tex(string math)
+    /// <summary>The LaTeX this was made from.</summary>
+    public string Source { get; }
+
+    public Tex(string math) : this(math, false) { }
+
+    /// <summary>Colours substrings, for example new Tex("a^2", new() { ["a"] = Rgba.Blue }).</summary>
+    public Tex(string math, Dictionary<string, Rgba> colors) : this(math, false)
     {
-        foreach (var glyph in SvgImporter.Import(Compile(math))) Add(glyph);
+        foreach (var (substring, color) in colors) SetColorByTex(substring, color);
+    }
+
+    protected Tex(string source, bool textMode)
+    {
+        (Source, _textMode) = (source, textMode);
+        foreach (var glyph in SvgImporter.Import(Compile(source, textMode))) Add(glyph);
         var centre = Center;
         ApplyFunction(p => (p - centre) * UnitsPerPoint);
     }
 
-    private static string Compile(string math)
+    /// <summary>The symbols of each place where the substring occurs.</summary>
+    public IReadOnlyList<SubsetGroup> Parts(string substring)
     {
+        var (marked, count) = TexMarker.Mark(Source, substring);
+        if (count == 0) return [];
+
+        // Compile again with each occurrence in its own colour, and read off which glyph is which.
+        var glyphs = SvgImporter.Import(Compile(marked, _textMode), useStyles: true);
+        if (glyphs.Count != Submobjects.Count)
+            throw new InvalidOperationException($"Could not pick out '{substring}' in '{Source}'.");
+
+        var found = Enumerable.Range(0, count).Select(_ => new List<VMobject>()).ToArray();
+        for (var i = 0; i < glyphs.Count; i++)
+        {
+            var index = TexMarker.Index(glyphs[i].FillColor);
+            if (index >= 0 && index < count) found[index].Add((VMobject)Submobjects[i]);
+        }
+        return [.. found.Where(f => f.Count > 0).Select(f => new SubsetGroup([.. f]))];
+    }
+
+    /// <summary>One occurrence of a substring, counting from 0.</summary>
+    public SubsetGroup Part(string substring, int occurrence = 0)
+    {
+        var parts = Parts(substring);
+        return occurrence < parts.Count
+            ? parts[occurrence]
+            : throw new ArgumentException($"'{substring}' occurs {parts.Count} time(s) in '{Source}'.");
+    }
+
+    public Tex SetColorByTex(string substring, Rgba color)
+    {
+        foreach (var part in Parts(substring)) part.SetColor(color);
+        return this;
+    }
+
+    private static string Compile(string body, bool textMode)
+    {
+        var line = textMode ? body : $"$\\displaystyle {body}$";
         var source = $$"""
             \documentclass{article}
-            \usepackage{amsmath,amssymb}
+            \usepackage{amsmath,amssymb,color}
             \pagestyle{empty}
             \begin{document}
-            $\displaystyle {{math}}$
+            {{line}}
             \end{document}
             """;
 

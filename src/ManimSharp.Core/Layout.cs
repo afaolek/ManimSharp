@@ -96,3 +96,9 @@ public class Brace : VMobject
         ApplyFunction(p => anchor + Vector3.Transform(p, turn));
     }
 }
+
+/// <summary>A view of parts that belong to another object, such as some symbols of a formula.</summary>
+public class SubsetGroup : VGroup
+{
+    public SubsetGroup(params ReadOnlySpan<VMobject> items) : base(items) { }
+}

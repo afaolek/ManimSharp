@@ -15,8 +15,17 @@ public class TransformMatchingTex(VMobject source, VMobject destination) : Anima
         _moving.Clear();
         Target.Submobjects.Clear();
         var unused = Symbols(destination).ToList();
+        var done = new HashSet<VMobject>();
+        foreach (var (from, to) in Forced(source, destination))
+        {
+            if (done.Contains(from) || !unused.Remove(to)) continue;
+            done.Add(from);
+            VMobject a = from.Copy(), b = to.Copy();
+            VMobject.AlignPoints(a, b);
+            Track(a, b);
+        }
 
-        foreach (var from in Symbols(source))
+        foreach (var from in Symbols(source).Where(s => !done.Contains(s)))
         {
             var to = unused.Where(u => SameShape(from, u))
                            .MinBy(u => Vector3.Distance(from.Center, u.Center));
@@ -29,6 +38,9 @@ public class TransformMatchingTex(VMobject source, VMobject destination) : Anima
         }
         foreach (var to in unused) Track(Invisible(to), to);
     }
+
+    /// <summary>Pairs of symbols that must be matched, whatever their shapes.</summary>
+    protected virtual IEnumerable<(VMobject From, VMobject To)> Forced(VMobject source, VMobject destination) => [];
 
     private static IEnumerable<VMobject> Symbols(VMobject m) =>
         m.Family().OfType<VMobject>().Where(p => p.Points.Count > 0);
@@ -68,3 +80,7 @@ public class TransformMatchingTex(VMobject source, VMobject destination) : Anima
         scene.Add(destination);
     }
 }
+
+/// <summary>Moves shapes that appear in both objects and fades the others.</summary>
+public class TransformMatchingShapes(VMobject source, VMobject destination)
+    : TransformMatchingTex(source, destination);

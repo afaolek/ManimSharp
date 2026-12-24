@@ -69,7 +69,7 @@ public class ShowCreation(Mobject target) : Animation(target)
 /// <summary>Changes opacity, and optionally position and size, over the animation.</summary>
 public abstract class Fade(Mobject target) : Animation(target)
 {
-    private float _original = 1;
+    private (Mobject Object, float Opacity)[] _targets = [];
     private (Mobject Part, Vector3[] Points)[] _points = [];
     protected Vector3 Centre { get; private set; }
 
@@ -81,14 +81,15 @@ public abstract class Fade(Mobject target) : Animation(target)
     public override void Begin()
     {
         // Something faded out inside a group is still hidden; fading it in shows it fully.
-        _original = Appears && Target.Opacity == 0 ? 1 : Target.Opacity;
+        IEnumerable<Mobject> targets = Target is SubsetGroup ? Target.Submobjects : [Target];
+        _targets = [.. targets.Select(t => (t, Appears && t.Opacity == 0 ? 1 : t.Opacity))];
         Centre = Target.Center;
         _points = Moves ? [.. Target.Family().Select(m => (m, m.Points.ToArray()))] : [];
     }
 
     protected void Apply(float opacity, float alpha)
     {
-        Target.Opacity = _original * opacity;
+        foreach (var (target, original) in _targets) target.Opacity = original * opacity;
         foreach (var (part, points) in _points)
             for (var i = 0; i < points.Length; i++)
                 part.Points[i] = Map(points[i], alpha);
@@ -101,7 +102,8 @@ public abstract class Fade(Mobject target) : Animation(target)
             for (var i = 0; i < points.Length; i++)
                 part.Points[i] = points[i];
         // Restore opacity, unless the object is still on screen inside a group.
-        if (!scene.IsShown(Target)) Target.Opacity = _original;
+        foreach (var (target, original) in _targets)
+            if (!scene.IsShown(target)) target.Opacity = original;
     }
 }
 

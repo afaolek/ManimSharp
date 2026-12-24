@@ -65,6 +65,8 @@ public abstract class Scene
             // Never draw anything twice: skip it if it is already inside something shown,
             // and let a group take over from parts that were added one by one.
             if (IsShown(m)) continue;
+            // Parts of something already on screen must not be drawn a second time.
+            if (m is SubsetGroup && m.Submobjects.Count > 0 && m.Submobjects.All(IsShown)) continue;
             foreach (var part in m.Family().Skip(1)) _mobjects.Remove(part);
             _mobjects.Add(m);
         }
