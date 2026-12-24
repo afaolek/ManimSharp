@@ -1,5 +1,10 @@
 <Project>
     <PropertyGroup>
+        <Version>0.1.0</Version>
+        <Authors>Adeleke</Authors>
+        <Description>Mathematical animations in C#, modelled on 3Blue1Brown's ManimGL.</Description>
+        <PackageLicenseExpression>MIT</PackageLicenseExpression>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
         <TargetFramework>net11.0</TargetFramework>
         <LangVersion>latest</LangVersion>
         <Nullable>enable</Nullable>
@@ -10,4 +15,14 @@
         <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
         <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     </PropertyGroup>
+    <ItemGroup>
+        <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" />
+      </ItemGroup>
+      <PropertyGroup Condition="'$(MSBuildProjectName)' == 'ManimSharp.Cli'">
+        <PackAsTool>true</PackAsTool>
+        <ToolCommandName>manimsharp</ToolCommandName>
+      </PropertyGroup>
+      <PropertyGroup Condition="'$(MSBuildProjectName)' == 'ManimSharp.Tests'">
+        <IsPackable>false</IsPackable>
+      </PropertyGroup>
 </Project>

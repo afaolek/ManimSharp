@@ -38,6 +38,17 @@ public class CameraFrame : VMobject
         return Vector3.Transform(turned, roll);
     }
 
+    /// <summary>The reverse of ToView: camera axes back to scene axes.</summary>
+    public Vector3 FromView(Vector3 direction)
+    {
+        const float toRadians = MathF.PI / 180;
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, Theta * toRadians);
+        var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitX, Phi * toRadians);
+        var roll = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, Gamma * toRadians);
+        var unrolled = Vector3.Transform(Vector3.Transform(direction, roll), tilt);
+        return Vector3.Transform(unrolled, turn);
+    }
+
     /// <summary>
     /// Scene point to screen units (a frame 8 high, centred on the origin).
     /// Z is the depth: larger is nearer the viewer.

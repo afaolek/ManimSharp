@@ -12,6 +12,7 @@
     <ProjectReference Include="..\ManimSharp.Interactive\ManimSharp.Interactive.csproj" />
     <ProjectReference Include="..\ManimSharp.Rendering\ManimSharp.Rendering.csproj" />
     <ProjectReference Include="..\ManimSharp.Text\ManimSharp.Text.csproj" />
+    <ProjectReference Include="..\..\samples\ManimSharp.Samples\ManimSharp.Samples.csproj" />
   </ItemGroup>
 
   <ItemGroup>

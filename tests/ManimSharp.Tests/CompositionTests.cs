@@ -1,5 +1,4 @@
 using ManimSharp.Core;
-using Xunit;
 
 namespace ManimSharp.Tests;
 

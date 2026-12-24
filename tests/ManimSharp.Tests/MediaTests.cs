@@ -1,7 +1,5 @@
-using System.Numerics;
 using ManimSharp.Core;
 using ManimSharp.Text;
-using Xunit;
 
 namespace ManimSharp.Tests;
 

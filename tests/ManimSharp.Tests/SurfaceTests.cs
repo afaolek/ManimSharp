@@ -1,6 +1,5 @@
 using System.Numerics;
 using ManimSharp.Core;
-using Xunit;
 using Range = ManimSharp.Core.Range;
 
 namespace ManimSharp.Tests;
