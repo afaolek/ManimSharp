@@ -1,0 +1,89 @@
+namespace ManimSharp.Core;
+
+/// <summary>Receives finished frames: a preview window now, a video writer later.</summary>
+public interface IFrameSink
+{
+    void Emit(IReadOnlyList<Mobject> mobjects);
+
+    /// <summary>Sinks that draw use this to know where the camera is.</summary>
+    void UseCamera(CameraFrame camera) { }
+}
+
+public abstract class Scene
+{
+    private readonly List<Mobject> _mobjects = [];
+    private IFrameSink _sink = null!;
+    private int _fps;
+
+    public IReadOnlyList<Mobject> Mobjects => _mobjects;
+
+    /// <summary>The camera, as self.frame in ManimGL.</summary>
+    public CameraFrame Frame { get; } = new();
+
+    public abstract void Construct();
+
+    public void Run(IFrameSink sink, int fps = 60)
+    {
+        (_sink, _fps) = (sink, fps);
+        _mobjects.Clear();
+        sink.UseCamera(Frame);
+        Construct();
+    }
+
+    public void Add(params ReadOnlySpan<Mobject> mobjects)
+    {
+        foreach (var m in mobjects)
+            if (!_mobjects.Contains(m)) _mobjects.Add(m);
+    }
+
+    public void Remove(params ReadOnlySpan<Mobject> mobjects)
+    {
+        foreach (var m in mobjects) _mobjects.Remove(m);
+    }
+
+    public void Play(params ReadOnlySpan<Animation> animations)
+    {
+        if (animations.IsEmpty) return;
+        var active = animations.ToArray();
+
+        foreach (var a in active)
+        {
+            a.Begin();
+            a.Interpolate(a.Rate(0));
+            Add(a.Target);
+        }
+
+        var duration = active.Max(a => a.RunTime);
+        var frames = Math.Max(1, (int)MathF.Round(duration * _fps));
+        for (var frame = 1; frame <= frames; frame++)
+        {
+            var time = duration * frame / frames;
+            foreach (var a in active)
+                a.Interpolate(a.Rate(a.RunTime <= 0 ? 1 : Math.Min(time / a.RunTime, 1)));
+            EmitFrame();
+        }
+
+        foreach (var a in active)
+        {
+            a.Finish();
+            if (a.Removes) Remove(a.Target);
+        }
+    }
+
+    public void Wait(float seconds = 1)
+    {
+        for (var i = (int)MathF.Round(seconds * _fps); i > 0; i--)
+            EmitFrame();
+    }
+
+    /// <summary>Runs the updaters and draws a single frame.</summary>
+    protected void Tick() => EmitFrame();
+
+    private void EmitFrame()
+    {
+        foreach (var m in _mobjects.Append(Frame).Distinct().SelectMany(x => x.Family()).ToArray())
+            foreach (var update in m.Updaters)
+                update(m, 1f / _fps);
+        _sink.Emit(_mobjects);
+    }
+}

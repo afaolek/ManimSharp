@@ -1,0 +1,21 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ManimSharp.Core\ManimSharp.Core.csproj" />
+    <ProjectReference Include="..\ManimSharp.Interactive\ManimSharp.Interactive.csproj" />
+    <ProjectReference Include="..\ManimSharp.Rendering\ManimSharp.Rendering.csproj" />
+    <ProjectReference Include="..\ManimSharp.Text\ManimSharp.Text.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.CommandLine" />
+  </ItemGroup>
+
+</Project>

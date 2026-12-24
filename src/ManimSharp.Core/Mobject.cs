@@ -1,0 +1,56 @@
+using System.Numerics;
+
+namespace ManimSharp.Core;
+
+/// <summary>Base class for everything that can appear in a scene.</summary>
+public class Mobject
+{
+    public List<Vector3> Points { get; private set; } = [];
+    public List<Mobject> Submobjects { get; private set; } = [];
+
+    /// <summary>Run before every frame; the float is the frame duration in seconds.</summary>
+    public List<Action<Mobject, float>> Updaters { get; private set; } = [];
+
+    /// <summary>Stays put on screen while the camera moves (titles, captions).</summary>
+    public bool FixedInFrame { get; set; }
+
+    public Mobject Add(params ReadOnlySpan<Mobject> children)
+    {
+        foreach (var child in children) Submobjects.Add(child);
+        return this;
+    }
+
+    /// <summary>This object followed by all of its descendants.</summary>
+    public IEnumerable<Mobject> Family() =>
+        Submobjects.SelectMany(s => s.Family()).Prepend(this);
+
+    public void ApplyFunction(Func<Vector3, Vector3> f)
+    {
+        foreach (var m in Family())
+            for (var i = 0; i < m.Points.Count; i++)
+                m.Points[i] = f(m.Points[i]);
+    }
+
+    /// <summary>Box around all anchors and handles (slightly loose for curves).</summary>
+    public (Vector3 Min, Vector3 Max) Bounds()
+    {
+        var all = Family().SelectMany(m => m.Points).ToList();
+        if (all.Count == 0) return default;
+        return (all.Aggregate(Vector3.Min), all.Aggregate(Vector3.Max));
+    }
+
+    public Vector3 Center
+    {
+        get { var (min, max) = Bounds(); return (min + max) / 2; }
+    }
+
+    /// <summary>Deep copy of points and submobjects.</summary>
+    public virtual Mobject Clone()
+    {
+        var copy = (Mobject)MemberwiseClone();
+        copy.Points = [.. Points];
+        copy.Updaters = [.. Updaters];
+        copy.Submobjects = [.. Submobjects.Select(s => s.Clone())];
+        return copy;
+    }
+}

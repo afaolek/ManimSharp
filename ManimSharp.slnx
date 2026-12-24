@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/ManimSharp.Core/ManimSharp.Core.csproj" />
+  <Project Path="src/ManimSharp.Rendering/ManimSharp.Rendering.csproj" />
+  <Project Path="src/ManimSharp.Text/ManimSharp.Text.csproj" />
+  <Project Path="src/ManimSharp.Interactive/ManimSharp.Interactive.csproj" />
+  <Project Path="src/ManimSharp.Cli/ManimSharp.Cli.csproj" />
+</Solution>
