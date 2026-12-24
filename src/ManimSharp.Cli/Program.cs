@@ -3,7 +3,6 @@ using ManimSharp.Core;
 using ManimSharp.Interactive;
 using ManimSharp.Rendering;
 using ManimSharp.Text;
-using Range = ManimSharp.Core.Range;
 
 if (args.Contains("--live"))
 {
@@ -11,7 +10,7 @@ if (args.Contains("--live"))
     return;
 }
 
-var scene = new SurfaceDemo();
+var scene = new LessonDemo();
 
 if (args.Contains("--write"))
 {
@@ -24,27 +23,35 @@ else
     PreviewWindow.Show(scene);
 }
 
-class SurfaceDemo : Scene
+class LessonDemo : Scene
 {
     public override void Construct()
     {
-        var range = new Range(-3, 3, 0.5f);
-        Func<float, float, float> saddle = (x, y) => (x * x - y * y) / 4;
-        Func<float, float, float> bowl = (x, y) => (x * x + y * y) / 6;
+        var title = new PlainText("Solving a linear equation").ToEdge(Dir.Up);
+        var first = new Tex("2x + 3 = 11");
 
-        var title = new Tex(@"z = \tfrac{1}{4}(x^2 - y^2)").Shift(new Vector3(-4, 3, 0)).FixInFrame();
-        var surface = Surface.Graph(saddle, range, range);
-        var mesh = Surface.Wireframe(saddle, range, range);
+        Play(new Write(title));
+        Play(new Write(first));
 
-        Frame.Theta = 30;
-        Frame.Phi = 65;
-        Frame.StartRotating(20);
+        var brace = new Brace(first, Dir.Down);
+        var note = new PlainText("Take away 3 from both sides", 0.7f).NextTo(brace, Dir.Down);
+        Play(new ShowCreation(brace), new FadeIn(note));
+        Wait(2);
+        Play(new FadeOut(brace), new FadeOut(note));
 
-        Play(new Write(title), new ShowCreation(surface) { RunTime = 2 });
-        Play(new ShowCreation(mesh));
-        Wait(4);
-        Play(new FadeOut(mesh), new FadeOut(title));
-        Play(new Transform(surface, Surface.Graph(bowl, range, range)) { RunTime = 3 });
-        Wait(4);
+        var current = first;
+        foreach (var step in new[] { "2x = 11 - 3", "2x = 8", "x = 4" })
+        {
+            var next = new Tex(step);
+            Play(new TransformMatchingTex(current, next));
+            Wait();
+            current = next;
+        }
+
+        var tail = current.Center + new Vector3(3, -1.5f, 0);
+        var arrow = new Arrow(tail, current.Center + new Vector3(0.8f, -0.3f, 0)).SetColor(Rgba.Blue);
+        var answer = new PlainText("Answer", 0.8f).NextTo(arrow, Dir.Right).Shift(new Vector3(0, -0.5f, 0));
+        Play(new ShowCreation(arrow), new Write(answer));
+        Wait(2);
     }
 }

@@ -21,6 +21,10 @@ public abstract class Animation(VMobject target)
     public virtual bool Removes => false;
 
     public virtual void Begin() { }
+
+    /// <summary>Called after Begin, for animations that add or remove other objects.</summary>
+    public virtual void Setup(Scene scene) { }
+    public virtual void CleanUp(Scene scene) { }
     public abstract void Interpolate(float alpha);
     public virtual void Finish() => Interpolate(Rate(1));
 

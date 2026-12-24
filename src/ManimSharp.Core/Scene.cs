@@ -50,6 +50,7 @@ public abstract class Scene
         {
             a.Begin();
             a.Interpolate(a.Rate(0));
+            a.Setup(this);
             Add(a.Target);
         }
 
@@ -67,6 +68,7 @@ public abstract class Scene
         {
             a.Finish();
             if (a.Removes) Remove(a.Target);
+            a.CleanUp(this);
         }
     }
 
