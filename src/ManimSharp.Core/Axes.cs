@@ -25,7 +25,7 @@ public class Dot : Circle
     }
 }
 
-public class Axes : VMobject
+public class Axes : VMobject, ICoordinateSystem
 {
     public Range X { get; }
     public Range Y { get; }
@@ -63,28 +63,7 @@ public class Axes : VMobject
              + (y - Math.Clamp(0, Y.Min, Y.Max)) / Y.Length * (up.Points[^1] - up.Points[0]);
     }
 
-    /// <summary>Graph of f, broken where it is undefined or leaves the y range.</summary>
-    public VMobject Plot(Func<float, float> f, float? from = null, float? to = null, int segments = 200)
-    {
-        var (a, b) = (from ?? X.Min, to ?? X.Max);
-        var graph = new VMobject { StrokeColor = Rgba.Blue };
-        var drawing = false;
-        bool Visible(float y) => float.IsFinite(y) && y >= Y.Min - 1e-4f && y <= Y.Max + 1e-4f;
-
-        for (var i = 0; i < segments; i++)
-        {
-            var x0 = float.Lerp(a, b, (float)i / segments);
-            var x1 = float.Lerp(a, b, (float)(i + 1) / segments);
-            float y0 = f(x0), ym = f((x0 + x1) / 2), y1 = f(x1);
-            if (!(Visible(y0) && Visible(ym) && Visible(y1))) { drawing = false; continue; }
-
-            var start = C2P(x0, y0);
-            var end = C2P(x1, y1);
-            if (!drawing) graph.StartNewPath(start);
-            // Choose the handle so the curve passes through the midpoint.
-            graph.AddQuadTo(2 * C2P((x0 + x1) / 2, ym) - (start + end) / 2, end);
-            drawing = true;
-        }
-        return graph;
-    }
+    /// <summary>The graph of a function, not yet added to the scene.</summary>
+    public VMobject Plot(Func<float, float> f, float? from = null, float? to = null, int segments = 200) =>
+        Graphing.Plot(this, f, from, to, segments);
 }

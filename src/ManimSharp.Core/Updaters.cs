@@ -4,6 +4,9 @@ namespace ManimSharp.Core;
 public class ValueTracker : VMobject
 {
     public float Value { get; set; }
+
+    /// <summary>The value part of the way from one number to another.</summary>
+    public virtual float Between(float from, float to, float alpha) => float.Lerp(from, to, alpha);
     public ValueTracker(float value = 0) => Value = value;
 }
 
@@ -11,7 +14,7 @@ public class ChangeValue(ValueTracker tracker, float to) : Animation(tracker)
 {
     private float _from;
     public override void Begin() => _from = tracker.Value;
-    public override void Interpolate(float alpha) => tracker.Value = float.Lerp(_from, to, alpha);
+    public override void Interpolate(float alpha) => tracker.Value = tracker.Between(_from, to, alpha);
 }
 
 public static class Updating

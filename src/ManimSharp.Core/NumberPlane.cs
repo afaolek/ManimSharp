@@ -3,10 +3,41 @@ using System.Numerics;
 namespace ManimSharp.Core;
 
 /// <summary>A coordinate grid, one scene unit per step, ready to be transformed.</summary>
-public class NumberPlane : VGroup
+public class NumberPlane : VGroup, ICoordinateSystem
 {
+    private readonly int _halfWidth, _halfHeight;
+
+    public Range X => new(-_halfWidth, _halfWidth);
+    public Range Y => new(-_halfHeight, _halfHeight);
+
+    /// <summary>The point for these coordinates, even after the plane has been moved or scaled.</summary>
+    public Vector3 C2P(float x, float y)
+    {
+        var (origin, across, up) = Frame();
+        return origin + x * across + y * up;
+    }
+
+    /// <summary>The coordinates of a point.</summary>
+    public Vector2 P2C(Vector3 point)
+    {
+        var (origin, across, up) = Frame();
+        var d = point - origin;
+        return new(Vector3.Dot(d, across) / across.LengthSquared(), Vector3.Dot(d, up) / up.LengthSquared());
+    }
+
+    // Read from the first and last upright lines, so that transformations carry through.
+    private (Vector3 Origin, Vector3 Across, Vector3 Up) Frame()
+    {
+        var first = Submobjects[0];
+        var last = Submobjects[2 * _halfWidth];
+        var across = (last.Start - first.Start) / (2 * _halfWidth);
+        var up = (first.End - first.Start) / (2 * _halfHeight);
+        return (first.Start + across * _halfWidth + up * _halfHeight, across, up);
+    }
+
     public NumberPlane(int halfWidth = 7, int halfHeight = 4)
     {
+        (_halfWidth, _halfHeight) = (halfWidth, halfHeight);
         // Many short pieces per line, so that non-linear maps can bend them.
         VMobject GridLine(Vector3 from, Vector3 to, bool axis)
         {
