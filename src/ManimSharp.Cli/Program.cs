@@ -3,7 +3,6 @@ using ManimSharp.Core;
 using ManimSharp.Interactive;
 using ManimSharp.Rendering;
 using ManimSharp.Text;
-using Range = ManimSharp.Core.Range;
 
 if (args.Contains("--live"))
 {
@@ -14,11 +13,11 @@ if (args.Contains("--live"))
 // --from 2 jumps to the third Play call.
 var from = Array.IndexOf(args, "--from");
 var startAt = from >= 0 && from + 1 < args.Length ? int.Parse(args[from + 1]) : 0;
-Scene Make() => new ThreeDDemo { StartAt = startAt };
+Scene Make() => new MatrixDemo { StartAt = startAt };
 
 if (args.Contains("--write"))
 {
-    var path = Path.GetFullPath($"{nameof(ThreeDDemo)}.mp4");
+    var path = Path.GetFullPath($"{nameof(MatrixDemo)}.mp4");
     VideoWriter.Write(Make, path);
     Console.WriteLine($"Saved {path}");
 }
@@ -27,23 +26,27 @@ else
     PreviewWindow.Show(Make());
 }
 
-class ThreeDDemo : Scene
+class MatrixDemo : Scene
 {
     public override void Construct()
     {
-        var axes = new ThreeDAxes(new Range(-3, 3), new Range(-3, 3), new Range(-2, 2));
-        var labels = axes.Labels();
-        var surface = axes.Graph((x, y) => MathF.Sin(x) * MathF.Cos(y));
-        var title = new Tex(@"z = \sin x \cos y").Shift(new Vector3(-4, 3, 0)).FixInFrame();
-
-        Frame.Theta = 30;
-        Frame.Phi = 70;
-
-        Play(new ShowCreation(axes), new FadeIn(labels), new Write(title));
-        Play(new ShowCreation(surface) { RunTime = 2 });
-        Play(new Reorient(Frame, 120, 60) { RunTime = 3 });
-        Play(new Reorient(Frame, 120, 60, gamma: 15));
-        Play(new Reorient(Frame, 30, 70, gamma: 0) { RunTime = 2 });
+        var table = TexGrids.Table(new[,] { { "x", "1", "2", "3" }, { "x^2", "1", "4", "9" } });
+        Play(new ShowCreation(table.Lines));
+        Play(new Write(table));
         Wait();
+        Play(new FadeOut(table));
+
+        var plane = new NumberPlane();
+        var arrow = new Arrow(Vector3.Zero, new Vector3(1, 2, 0)).SetColor(Rgba.Pink);
+        var matrix = TexGrids.Matrix(new[,] { { "1", "1" }, { "0", "1" } }).ToEdge(Dir.Up + Dir.Left);
+
+        Play(new ShowCreation(plane), new ShowCreation(arrow), new Write(matrix));
+        Wait();
+
+        // A shear: the point (1, 2) goes to (3, 2).
+        Play(new ApplyMatrix(plane, 1, 1, 0, 1) { RunTime = 3 },
+             new Transform(arrow, new Arrow(Vector3.Zero, new Vector3(3, 2, 0)).SetColor(Rgba.Pink))
+             { RunTime = 3 });
+        Wait(2);
     }
 }
