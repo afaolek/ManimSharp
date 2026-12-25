@@ -110,6 +110,8 @@ public class Mobject
     }
 
     /// <summary>Deep copy of points and submobjects.</summary>
+    internal Mobject Shallow() => (Mobject)MemberwiseClone();
+
     public virtual Mobject Clone()
     {
         var copy = (Mobject)MemberwiseClone();

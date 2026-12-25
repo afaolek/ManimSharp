@@ -31,6 +31,8 @@ var scenes = assembly.GetExportedTypes()
                 && t.GetConstructor(Type.EmptyTypes) is not null)
     .ToDictionary(t => t.Name, StringComparer.OrdinalIgnoreCase);
 
+LiveSession.Install(typeof(Tex).Assembly, assembly); // for scenes that call Embed()
+
 if (args.Contains("--list"))
 {
     foreach (var name in scenes.Keys.Order()) Console.WriteLine(name);

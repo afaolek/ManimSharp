@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Numerics;
 using ManimSharp.Core;
 using Silk.NET.Input;
 using Silk.NET.Maths;
@@ -23,6 +24,11 @@ public sealed class PreviewWindow : IFrameSink
     private CameraFrame _camera = new();
     private GlRenderer? _renderer;
     private long _frame;
+    private Scene _scene = null!;
+    private IControl? _control;
+    private bool _moving, _controlFixed;
+    private readonly List<Process> _sounds = [];
+    private bool _noPlayer;
 
     private PreviewWindow(IWindow window, int fps) => (_window, _fps) = (window, fps);
 
@@ -53,35 +59,79 @@ public sealed class PreviewWindow : IFrameSink
         {
             var size = window.FramebufferSize;
             preview._renderer!.Camera = preview._view.Apply(preview._camera);
-            preview._renderer.Draw(preview._current, size.X, size.Y);
+            var box = preview._scene.Selected is { } chosen && preview._current.Contains(chosen)
+                ? new SurroundingRectangle(chosen, 0.08f) { FixedInFrame = chosen.FixedInFrame } : null;
+            preview._renderer.Draw(box is null ? preview._current : [.. preview._current, box], size.X, size.Y);
         };
+        preview._scene = scene;
         window.Initialize();
 
         try
         {
             preview._clock.Start();
             scene.Run(preview, fps);
-            while (true) preview.Emit(scene.Mobjects); // hold the last frame
+            while (true) // hold the last frame, with updaters still running for controls
+            {
+                scene.Update(1f / fps);
+                preview.Emit(scene.Mobjects);
+            }
         }
         catch (Closed) { }
         finally
         {
+            foreach (var sound in preview._sounds.Where(p => !p.HasExited)) sound.Kill();
             input?.Dispose();
             preview._renderer?.Dispose();
             window.Reset();
         }
     }
 
+    private Vector2 OnScreen(Vector2 pixel) => Picker.ToScreen(pixel, _window.Size.X, _window.Size.Y);
+
     private void Listen(IInputContext input)
     {
+        bool Ctrl() => input.Keyboards.Any(k => k.IsKeyPressed(Key.ControlLeft) || k.IsKeyPressed(Key.ControlRight));
+        var pointer = Vector2.Zero;
+
         foreach (var mouse in input.Mice)
         {
             var last = mouse.Position;
+            mouse.MouseDown += (m, button) =>
+            {
+                if (button != MouseButton.Left) return;
+                var view = _view.Apply(_camera);
+                var at = OnScreen(m.Position);
+                if (Ctrl())
+                {
+                    _scene.Selected = Picker.Pick(_current, view, at);
+                    _moving = _scene.Selected is not null;
+                    if (_scene.Selected is { } s)
+                        Console.WriteLine($"Selected {s.GetType().Name} at ({s.Center.X:0.##}, {s.Center.Y:0.##})");
+                }
+                else if (Picker.Control(_current, view, at) is { } hit)
+                {
+                    (_control, _controlFixed) = (hit.Control, hit.Fixed);
+                    _control.Press(hit.At);
+                }
+            };
+            mouse.MouseUp += (_, button) =>
+            {
+                if (button == MouseButton.Left) (_control, _moving) = (null, false);
+            };
             mouse.MouseMove += (m, position) =>
             {
                 var drag = position - last;
-                last = position;
-                if (m.IsButtonPressed(MouseButton.Left)) _view.Orbit(drag.X, drag.Y);
+                var (from, to) = (OnScreen(last), OnScreen(position));
+                (last, pointer) = (position, position);
+                if (m.IsButtonPressed(MouseButton.Left))
+                {
+                    var view = _view.Apply(_camera);
+                    if (_control is not null)
+                        _control.Drag(_controlFixed ? new(to, 0) : Picker.OnPlane(view, to));
+                    else if (_moving && _scene.Selected is { } s)
+                        s.Shift(s.FixedInFrame ? new(to - from, 0) : Picker.OnPlane(view, to) - Picker.OnPlane(view, from));
+                    else _view.Orbit(drag.X, drag.Y);
+                }
                 else if (m.IsButtonPressed(MouseButton.Right))
                     _view.Pan(drag.X, drag.Y, _window.Size.Y, _camera);
             };
@@ -91,7 +141,38 @@ public sealed class PreviewWindow : IFrameSink
             keyboard.KeyDown += (_, key, _) =>
             {
                 if (key == Key.R) _view.Reset();
+                else if (key == Key.Delete && _scene.Selected is { } s)
+                {
+                    _scene.Remove(s);
+                    _scene.Selected = null;
+                }
+                else if (key == Key.Escape) _scene.Selected = null;
+                else if (key == Key.P)
+                {
+                    var p = Picker.OnPlane(_view.Apply(_camera), OnScreen(pointer));
+                    Console.WriteLine($"Pointer at new({p.X:0.##}f, {p.Y:0.##}f, 0)");
+                }
             };
+    }
+
+    public bool IsLive => true;
+
+    /// <summary>Sounds are played by ffplay, which comes with FFmpeg.</summary>
+    public void PlaySound(string path)
+    {
+        if (_noPlayer) return;
+        try
+        {
+            var info = new ProcessStartInfo("ffplay", ["-nodisp", "-autoexit", "-loglevel", "quiet", path])
+            { UseShellExecute = false, CreateNoWindow = true };
+            _sounds.RemoveAll(p => p.HasExited);
+            if (Process.Start(info) is { } process) _sounds.Add(process);
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            _noPlayer = true;
+            Console.WriteLine("No sound in the preview: ffplay was not found on PATH.");
+        }
     }
 
     public void UseCamera(CameraFrame camera) => _camera = camera;

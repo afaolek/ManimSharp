@@ -10,10 +10,36 @@ public interface IFrameSink
 
     /// <summary>Called at the start of every Play and Wait.</summary>
     void BeginSegment(int index) { }
+
+    /// <summary>True when a person is watching and can type or click.</summary>
+    bool IsLive => false;
+
+    void PlaySound(string path) { }
 }
 
 public abstract class Scene
 {
+    /// <summary>What Embed runs. LiveSession.Install sets it.</summary>
+    public static Action<Scene, object?>? Embedder { get; set; }
+
+    /// <summary>The object last picked with Ctrl+click in the preview window.</summary>
+    public Mobject? Selected { get; set; }
+
+    /// <summary>
+    /// Pauses a previewed scene and opens a C# prompt. Pass your variables to use them there:
+    /// Embed(new { square, axes }). Does nothing when writing video.
+    /// </summary>
+    public void Embed(object? variables = null)
+    {
+        if (_sink.IsLive) Embedder?.Invoke(this, variables);
+    }
+
+    internal void ReplaceShown(IEnumerable<Mobject> mobjects)
+    {
+        _mobjects.Clear();
+        _mobjects.AddRange(mobjects);
+    }
+
     private readonly List<Mobject> _mobjects = [];
     private IFrameSink _sink = null!;
     private int _fps;
@@ -30,7 +56,10 @@ public abstract class Scene
     {
         if (!File.Exists(path)) throw new FileNotFoundException("Sound not found.", path);
         if (StartAt == 0 || _play + 1 >= StartAt)
+        {
             _sounds.Add((Path.GetFullPath(path), (double)_emitted / _fps));
+            _sink.PlaySound(Path.GetFullPath(path));
+        }
     }
 
     /// <summary>Skip straight to this Play call (counting from 0) when iterating on a scene.</summary>
@@ -118,13 +147,20 @@ public abstract class Scene
     }
 
     /// <summary>Runs the updaters and draws a single frame.</summary>
-    protected void Tick() => EmitFrame();
+    /// <summary>Advances one frame, running updaters.</summary>
+    public void Tick() => EmitFrame();
 
-    private void EmitFrame()
+    /// <summary>Runs the updaters without producing a frame.</summary>
+    public void Update(float seconds)
     {
         foreach (var m in _mobjects.Append(Frame).Distinct().SelectMany(x => x.Family()).ToArray())
             foreach (var update in m.Updaters)
-                update(m, 1f / _fps);
+                update(m, seconds);
+    }
+
+    private void EmitFrame()
+    {
+        Update(1f / _fps);
         // Skipped frames still run the updaters, so the state stays correct.
         if (StartAt == 0 || _play >= StartAt)
         {
