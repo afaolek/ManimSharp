@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Security.Cryptography;
 
 namespace ManimSharp.Core;
@@ -5,8 +6,12 @@ namespace ManimSharp.Core;
 /// <summary>A picture. Its four points are its corners, so it moves and scales like a shape.</summary>
 public class ImageMobject : VMobject
 {
-    public byte[] Pixels { get; } // RGBA, top row first
-    public byte[] Digest { get; }
+    public byte[] Pixels { get; protected set; } // RGBA, top row first
+    public byte[] Digest { get; protected set; }
+
+    /// <summary>For the renderer: what owns the texture, and a number that changes with the pixels.</summary>
+    public virtual object TextureKey => Pixels;
+    public int Version { get; protected set; }
     public int PixelWidth { get; }
     public int PixelHeight { get; }
 

@@ -25,6 +25,13 @@ public static class Updating
         return mobject;
     }
 
+    /// <summary>An updater that also receives the seconds since the last frame.</summary>
+    public static T AddUpdater<T>(this T mobject, Action<T, float> update) where T : Mobject
+    {
+        mobject.Updaters.Add((m, seconds) => update((T)m, seconds));
+        return mobject;
+    }
+
     /// <summary>Takes on the shape, style and parts of another object.</summary>
     /// <summary>Takes on the shape, style and children of another object.</summary>
     public static void Become(this Mobject target, Mobject source)

@@ -31,7 +31,7 @@ public sealed class GlRenderer : IDisposable
     private readonly GL _gl;
     private readonly uint _fill, _stroke, _surface, _image, _dot;
     private readonly Mesh _imageMesh;
-    private readonly Dictionary<byte[], uint> _textures = [];
+    private readonly Dictionary<object, (uint Id, int Version)> _textures = [];
     private readonly Mesh _fillMesh, _strokeMesh, _surfaceMesh;
 
     private readonly Mesh _dotMesh;
@@ -377,24 +377,26 @@ public sealed class GlRenderer : IDisposable
         _gl.Enable(EnableCap.StencilTest);
     }
 
+    // A video keeps one texture and refills it when its frame changes.
     private unsafe uint Texture(ImageMobject image)
     {
-        if (!_textures.TryGetValue(image.Pixels, out var texture))
-        {
-            texture = _textures[image.Pixels] = _gl.GenTexture();
-            _gl.BindTexture(TextureTarget.Texture2D, texture);
-            fixed (byte* p = image.Pixels)
-                _gl.TexImage2D(TextureTarget.Texture2D, 0, InternalFormat.Rgba8, (uint)image.PixelWidth,
-                               (uint)image.PixelHeight, 0, PixelFormat.Rgba, PixelType.UnsignedByte, p);
-            _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter,
-                             (int)TextureMinFilter.LinearMipmapLinear);
-            _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS,
-                             (int)TextureWrapMode.ClampToEdge);
-            _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT,
-                             (int)TextureWrapMode.ClampToEdge);
-            _gl.GenerateMipmap(TextureTarget.Texture2D);
-        }
-        return texture;
+        var known = _textures.TryGetValue(image.TextureKey, out var texture);
+        if (known && texture.Version == image.Version) return texture.Id;
+
+        var id = known ? texture.Id : _gl.GenTexture();
+        _textures[image.TextureKey] = (id, image.Version);
+        _gl.BindTexture(TextureTarget.Texture2D, id);
+        fixed (byte* p = image.Pixels)
+            _gl.TexImage2D(TextureTarget.Texture2D, 0, InternalFormat.Rgba8, (uint)image.PixelWidth,
+                           (uint)image.PixelHeight, 0, PixelFormat.Rgba, PixelType.UnsignedByte, p);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter,
+                         (int)TextureMinFilter.LinearMipmapLinear);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS,
+                         (int)TextureWrapMode.ClampToEdge);
+        _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT,
+                         (int)TextureWrapMode.ClampToEdge);
+        _gl.GenerateMipmap(TextureTarget.Texture2D);
+        return id;
     }
 
     /// <summary>First pass: record the covered samples in the stencil, drawing no colour.</summary>
@@ -430,19 +432,19 @@ public sealed class GlRenderer : IDisposable
             if (shape is not Surface surface || surface.FillOpacity * opacity <= 0) continue;
             var texture = surface.Texture;
             var alpha = surface.FillOpacity * opacity;
-            var n = surface.Resolution;
+            var normals = surface.Normals();
             var vertices = new MeshVertex[surface.Points.Count];
             var solid = true;
             for (var i = 0; i < vertices.Length; i++)
             {
                 var point = surface.Points[i];
-                var normal = surface.Normal(i);
+                var normal = normals[i];
                 if (!isFixed) (point, normal) = (Camera.Project(point), Camera.ToView(normal));
                 var (diffuse, shine) = surface.Material.Light(normal, light);
                 var c = texture is null ? surface.VertexColors?[i] ?? surface.FillColor : Rgba.White;
                 solid &= c.A * alpha >= 1;
                 vertices[i] = new(point, new Vector4(c.R, c.G, c.B, c.A * alpha), new(diffuse, shine),
-                                  new((float)(i / (n + 1)) / n, (float)(i % (n + 1)) / n));
+                                  surface.Uv(i));
             }
 
             if (solid)
@@ -565,6 +567,6 @@ public sealed class GlRenderer : IDisposable
         _gl.DeleteVertexArray(_dotMesh.Array);
         _gl.DeleteBuffer(_imageMesh.Buffer);
         _gl.DeleteVertexArray(_imageMesh.Array);
-        foreach (var texture in _textures.Values) _gl.DeleteTexture(texture);
+        foreach (var (id, _) in _textures.Values) _gl.DeleteTexture(id);
     }
 }

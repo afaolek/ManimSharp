@@ -38,6 +38,14 @@ public class Surface : VMobject
             Rgba.Lerp(a.VertexColors?[i] ?? a.FillColor, b.VertexColors?[i] ?? b.FillColor, alpha))];
     }
 
+    /// <summary>For surfaces that are not grids.</summary>
+    protected Surface()
+    {
+        StrokeWidth = 0;
+        FillColor = Rgba.Blue;
+        FillOpacity = 1;
+    }
+
     public Surface(Func<float, float, Vector3> at, Range u, Range v, int resolution = 60)
     {
         _n = resolution;
@@ -57,7 +65,7 @@ public class Surface : VMobject
     private int Index(int i, int j) => i * (_n + 1) + j;
 
     /// <summary>Vertex indices, three per triangle.</summary>
-    public IEnumerable<(int A, int B, int C)> Triangles()
+    public virtual IEnumerable<(int A, int B, int C)> Triangles()
     {
         for (var i = 0; i < _n; i++)
             for (var j = 0; j < _n; j++)
@@ -66,6 +74,13 @@ public class Surface : VMobject
                 yield return (Index(i, j), Index(i + 1, j + 1), Index(i, j + 1));
             }
     }
+
+    /// <summary>The place in the texture, from 0 to 1, for one point.</summary>
+    public virtual Vector2 Uv(int index) =>
+        new((float)(index / (_n + 1)) / _n, (float)(index % (_n + 1)) / _n);
+
+    /// <summary>One direction facing out of the surface for each point.</summary>
+    public virtual IReadOnlyList<Vector3> Normals() => [.. Enumerable.Range(0, Points.Count).Select(Normal)];
 
     public Vector3 Normal(int index)
     {

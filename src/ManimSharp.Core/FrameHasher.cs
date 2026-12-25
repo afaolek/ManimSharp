@@ -96,6 +96,12 @@ public sealed class FrameHasher(string settings) : IFrameSink
             }
         }
 
+        if (m is MeshSurface mesh)
+        {
+            _hash.AppendData(mesh.Digest);
+            Number(mesh.Shown.From); Number(mesh.Shown.To);
+        }
+
         if (m is ImageMobject image) _hash.AppendData(image.Digest);
 
         Number(m.Submobjects.Count);
