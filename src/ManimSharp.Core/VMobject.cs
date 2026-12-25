@@ -254,7 +254,7 @@ public class VMobject : Mobject
     /// <summary>Gives two paths the same subpath layout and point count.</summary>
     public static void AlignPoints(VMobject a, VMobject b)
     {
-        if (a is Surface or ImageMobject || b is Surface or ImageMobject)
+        if (a is Surface or ImageMobject or ShaderMobject || b is Surface or ImageMobject or ShaderMobject)
         {
             if (a.Points.Count != b.Points.Count)
                 throw new InvalidOperationException("Surfaces and images can only morph into ones with the same layout.");

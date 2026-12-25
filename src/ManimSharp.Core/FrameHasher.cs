@@ -86,6 +86,16 @@ public sealed class FrameHasher(string settings) : IFrameSink
         }
         if (m is CameraFrame lamp) { Number(lamp.LightDirection.X); Number(lamp.LightDirection.Y); Number(lamp.LightDirection.Z); }
 
+        if (m is ShaderMobject shader)
+        {
+            Text(shader.Source);
+            foreach (var (name, values) in shader.Uniforms.OrderBy(u => u.Key, StringComparer.Ordinal))
+            {
+                Text(name);
+                foreach (var value in values) Number(value);
+            }
+        }
+
         if (m is ImageMobject image) _hash.AppendData(image.Digest);
 
         Number(m.Submobjects.Count);

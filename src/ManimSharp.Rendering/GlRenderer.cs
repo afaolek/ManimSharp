@@ -20,6 +20,14 @@ public sealed class GlRenderer : IDisposable
 
     private readonly record struct Mesh(uint Array, uint Buffer);
 
+    private readonly record struct Item(VMobject Shape, List<List<Vector3>> Paths, bool Fixed, float Depth,
+        float Opacity, int Z);
+
+    private readonly record struct Pane(float Depth, ImageMobject? Texture, MeshVertex A, MeshVertex B, MeshVertex C);
+
+    private readonly Dictionary<string, uint> _custom = [];
+    private Vector2 _half;
+
     private readonly GL _gl;
     private readonly uint _fill, _stroke, _surface, _image, _dot;
     private readonly Mesh _imageMesh;
@@ -54,6 +62,7 @@ public sealed class GlRenderer : IDisposable
 
         var half = new Vector2(FrameHeight * width / height / 2, FrameHeight / 2);
         var zoom = FrameHeight / Camera.Height;
+        _half = half;
 
         _gl.Viewport(0, 0, (uint)width, (uint)height);
         _gl.ClearColor(0.2f, 0.2f, 0.2f, 1);
@@ -71,17 +80,17 @@ public sealed class GlRenderer : IDisposable
         }
 
         _gl.Disable(EnableCap.StencilTest);
-        DrawSurfaces(mobjects);
+        var glass = DrawSurfaces(mobjects);
 
         _gl.DepthMask(false); // surfaces hide paths, but paths do not hide each other
         _gl.Enable(EnableCap.StencilTest);
 
-        var shapes = new List<(VMobject Shape, List<List<Vector3>> Paths, bool Fixed, float Depth, float Opacity, int Z)>();
+        var shapes = new List<Item>();
 
         foreach (var (v, isFixed, anchor, opacity, z) in Walk(mobjects, false, null, 1, 0))
         {
             if (v is Surface || v.Points.Count == 0 || opacity <= 0) continue;
-            var paths = v is ImageMobject or DotCloud ? [[.. v.Points]] : v.Subpaths(); // copies, so projecting them is safe
+            var paths = v is ImageMobject or DotCloud or ShaderMobject ? [[.. v.Points]] : v.Subpaths(); // copies, so projecting them is safe
             float depth = 0;
             var count = 0;
             if (!isFixed)
@@ -101,17 +110,30 @@ public sealed class GlRenderer : IDisposable
                         count++;
                         path[i] = p with { Z = p.Z + LineLift };
                     }
-            shapes.Add((v, paths, isFixed, count > 0 ? depth / count : 0, opacity, z));
+            shapes.Add(new(v, paths, isFixed, count > 0 ? depth / count : 0, opacity, z));
         }
 
         // Painter's algorithm: far things first, fixed overlays last.
-        foreach (var (v, paths, isFixed, _, opacity, _) in
-                 shapes.OrderBy(s => s.Fixed).ThenBy(s => s.Z).ThenBy(s => s.Depth))
+        var ordered = shapes.OrderBy(s => s.Fixed).ThenBy(s => s.Z).ThenBy(s => s.Depth).ToList();
+        var world = ordered.TakeWhile(s => !s.Fixed).ToList();
+        DrawShapes(world, zoom);
+        if (glass.Count > 0)
         {
-            if (v is ImageMobject or DotCloud)
+            WriteDepth(world, zoom); // so that see-through surfaces tint only what is behind them
+            DrawGlass(glass);
+        }
+        DrawShapes(ordered.Skip(world.Count), zoom);
+    }
+
+    private void DrawShapes(IEnumerable<Item> items, float zoom)
+    {
+        foreach (var (v, paths, isFixed, _, opacity, _) in items)
+        {
+            if (v is ImageMobject or DotCloud or ShaderMobject)
             {
                 Flush();
                 if (v is ImageMobject image) DrawImage(image, paths[0], !isFixed, opacity);
+                else if (v is ShaderMobject custom) DrawCustom(custom, paths[0], !isFixed, opacity);
                 else DrawDots((DotCloud)v, paths[0], isFixed, zoom, opacity);
                 continue;
             }
@@ -134,6 +156,87 @@ public sealed class GlRenderer : IDisposable
         Flush();
     }
 
+    /// <summary>Records how near the drawn shapes are, without changing any colour.</summary>
+    private void WriteDepth(List<Item> items, float zoom)
+    {
+        _gl.DepthMask(true);
+        foreach (var (v, paths, _, _, opacity, _) in items)
+        {
+            if (opacity <= 0.05f) continue;
+            if (v is ImageMobject or ShaderMobject)
+            {
+                var corners = paths[0];
+                FillVertex At(int k) => new(corners[k], new(0, 1));
+                DepthState(StencilFunction.Always);
+                _gl.Disable(EnableCap.StencilTest);
+                _gl.UseProgram(_fill);
+                Submit(_fillMesh, new[] { At(0), At(1), At(2), At(0), At(2), At(3) });
+                _gl.Enable(EnableCap.StencilTest);
+                continue;
+            }
+            if (v is DotCloud cloud)
+            {
+                DrawDots(cloud, paths[0], false, zoom, opacity, depthOnly: true);
+                continue;
+            }
+
+            if (v.FillOpacity * opacity > 0.05f)
+            {
+                var triangles = CurveGeometry.Fill(paths);
+                Mark(false, StencilOp.Invert);
+                _gl.DepthMask(false);
+                _gl.UseProgram(_fill);
+                Submit(_fillMesh, triangles);
+                DepthState(StencilFunction.Notequal);
+                Submit(_fillMesh, triangles);
+            }
+            if (v.StrokeWidths.Max() > 0 && v.StrokeColors.Max(c => c.A) * opacity > 0.05f)
+            {
+                DepthState(StencilFunction.Always);
+                _gl.UseProgram(_stroke);
+                Submit(_strokeMesh, CurveGeometry.Stroke(paths, v.StrokeColors, v.StrokeWidths, StrokeUnit * zoom, opacity));
+            }
+        }
+        _gl.DepthMask(false);
+        _gl.ColorMask(true, true, true, true);
+    }
+
+    private void DepthState(StencilFunction function)
+    {
+        _gl.ColorMask(false, false, false, false);
+        _gl.DepthMask(true);
+        _gl.Enable(EnableCap.DepthTest);
+        _gl.StencilFunc(function, 0, 0xFF);
+        _gl.StencilOp(StencilOp.Zero, StencilOp.Zero, StencilOp.Zero);
+    }
+
+    private void DrawCustom(ShaderMobject shape, List<Vector3> corners, bool useDepth, float opacity)
+    {
+        if (!_custom.TryGetValue(shape.Source, out var program))
+            program = _custom[shape.Source] = CreateProgram(Shaders.ImageVertex, shape.FragmentSource);
+
+        if (useDepth) _gl.Enable(EnableCap.DepthTest);
+        else _gl.Disable(EnableCap.DepthTest);
+        _gl.Disable(EnableCap.StencilTest);
+        _gl.ColorMask(true, true, true, true);
+        _gl.UseProgram(program);
+        _gl.Uniform2(_gl.GetUniformLocation(program, "halfFrame"), _half.X, _half.Y);
+        _gl.Uniform1(_gl.GetUniformLocation(program, "opacity"), shape.FillOpacity * opacity);
+        foreach (var (name, v) in shape.Uniforms)
+        {
+            var at = _gl.GetUniformLocation(program, name);
+            if (v.Length == 1) _gl.Uniform1(at, v[0]);
+            else if (v.Length == 2) _gl.Uniform2(at, v[0], v[1]);
+            else if (v.Length == 3) _gl.Uniform3(at, v[0], v[1], v[2]);
+            else _gl.Uniform4(at, v[0], v[1], v[2], v[3]);
+        }
+
+        float x = shape.LocalWidth / 2, y = shape.LocalHeight / 2;
+        FillVertex At(int k, float u, float w) => new(corners[k], new(u, w));
+        Submit(_imageMesh, new[] { At(0, -x, y), At(1, x, y), At(2, x, -y), At(0, -x, y), At(2, x, -y), At(3, -x, -y) });
+        _gl.Enable(EnableCap.StencilTest);
+    }
+
     private static bool Batchable(VMobject v, float opacity) =>
         v.FillOpacity * opacity <= 0 && opacity >= 1 && v.StrokeColors.All(c => c.A >= 1);
 
@@ -150,7 +253,8 @@ public sealed class GlRenderer : IDisposable
         _gl.Enable(EnableCap.StencilTest);
     }
 
-    private void DrawDots(DotCloud cloud, List<Vector3> centres, bool isFixed, float zoom, float opacity)
+    private void DrawDots(DotCloud cloud, List<Vector3> centres, bool isFixed, float zoom, float opacity,
+        bool depthOnly = false)
     {
         var radius = cloud.Radius * (isFixed ? 1 : zoom);
         var (first, last) = ((int)MathF.Round(cloud.From * centres.Count), (int)MathF.Round(cloud.To * centres.Count));
@@ -167,7 +271,8 @@ public sealed class GlRenderer : IDisposable
         if (isFixed) _gl.Disable(EnableCap.DepthTest);
         else _gl.Enable(EnableCap.DepthTest);
         _gl.Disable(EnableCap.StencilTest);
-        _gl.ColorMask(true, true, true, true);
+        if (depthOnly) DepthState(StencilFunction.Always);
+        else _gl.ColorMask(true, true, true, true);
         _gl.UseProgram(_dot);
         Submit(_dotMesh, vertices.ToArray());
         _gl.Enable(EnableCap.StencilTest);
@@ -314,11 +419,11 @@ public sealed class GlRenderer : IDisposable
         Submit(_fillMesh, box);
     }
 
-    private void DrawSurfaces(IEnumerable<Mobject> mobjects)
+    private List<Pane> DrawSurfaces(IEnumerable<Mobject> mobjects)
     {
         var light = Vector3.Normalize(Camera.LightDirection);
         var opaque = new List<(ImageMobject? Texture, MeshVertex[] Corners)>();
-        var clear = new List<(float Depth, ImageMobject? Texture, MeshVertex A, MeshVertex B, MeshVertex C)>();
+        var clear = new List<Pane>();
 
         foreach (var (shape, isFixed, _, opacity, _) in Walk(mobjects, false, null, 1, 0))
         {
@@ -345,16 +450,24 @@ public sealed class GlRenderer : IDisposable
                     .SelectMany(t => new[] { vertices[t.A], vertices[t.B], vertices[t.C] }).ToArray()));
             else
                 foreach (var (a, b, c) in surface.Triangles())
-                    clear.Add((vertices[a].Position.Z + vertices[b].Position.Z + vertices[c].Position.Z,
-                               texture, vertices[a], vertices[b], vertices[c]));
+                    clear.Add(new(vertices[a].Position.Z + vertices[b].Position.Z + vertices[c].Position.Z,
+                                  texture, vertices[a], vertices[b], vertices[c]));
         }
 
         _gl.Enable(EnableCap.DepthTest);
         _gl.DepthMask(true);
         foreach (var (texture, corners) in opaque) DrawMesh(texture, corners);
 
-        // All see-through triangles of all surfaces, from far to near.
+        return clear;
+    }
+
+    /// <summary>All see-through triangles of all surfaces, from far to near.</summary>
+    private void DrawGlass(List<Pane> clear)
+    {
+        _gl.Enable(EnableCap.DepthTest);
         _gl.DepthMask(false);
+        _gl.Disable(EnableCap.StencilTest);
+        _gl.ColorMask(true, true, true, true);
         var run = new List<MeshVertex>();
         ImageMobject? current = null;
         foreach (var t in clear.OrderBy(t => t.Depth))
@@ -368,6 +481,7 @@ public sealed class GlRenderer : IDisposable
             run.AddRange([t.A, t.B, t.C]);
         }
         if (run.Count > 0) DrawMesh(current, run.ToArray());
+        _gl.Enable(EnableCap.StencilTest);
     }
 
     private void DrawMesh(ImageMobject? texture, MeshVertex[] vertices)
@@ -445,6 +559,7 @@ public sealed class GlRenderer : IDisposable
         _gl.DeleteProgram(_stroke);
         _gl.DeleteProgram(_surface);
         _gl.DeleteProgram(_image);
+        foreach (var program in _custom.Values) _gl.DeleteProgram(program);
         _gl.DeleteProgram(_dot);
         _gl.DeleteBuffer(_dotMesh.Buffer);
         _gl.DeleteVertexArray(_dotMesh.Array);
